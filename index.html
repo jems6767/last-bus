@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Last Bus</title>
+<style>
+  :root { --amber: #ffab2e; --text: #e9e4d8; --red: #ff5f4f; --muted: #a5a8a8; --metal: #14171a; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: #000; color: var(--text); overflow: hidden;
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+  #app { height: 100dvh; max-width: calc((100dvh - 160px) * 1.7); min-width: min(100%, 320px); margin: auto;
+    display: grid; grid-template-rows: auto 1fr auto; background: var(--metal); position: relative;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  #hud { padding: 10px 12px 8px; display: grid; gap: 8px; }
+  .led { background: #060504; color: var(--amber); font: 700 15px/1.3 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .06em; text-transform: uppercase; border-radius: 3px; padding: 8px 12px; min-height: 36px;
+    text-shadow: 0 0 9px #ffab2e99; border: 1px solid #2a2c2e; }
+  #stats { display: flex; align-items: center; gap: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #lives { color: var(--red); font-size: 18px; letter-spacing: 3px; }
+  #score { margin-left: auto; }
+  #mute { background: none; border: 1px solid #ffffff3a; color: var(--text); font: inherit; font-size: 14px;
+    padding: 6px 10px; border-radius: 4px; cursor: pointer; min-height: 36px; }
+  #bar { height: 4px; background: #000; overflow: hidden; }
+  #bar i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
+  #bar i.low { background: var(--red); }
+  #stage { position: relative; overflow: hidden; touch-action: none; cursor: crosshair; background: #000; min-height: 0; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #toast { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); width: max-content; max-width: 88%;
+    text-align: center; padding: 10px 16px; border-radius: 4px; font-weight: 600; background: #060504e6; }
+  #toast:empty { display: none; }
+  #toast.top { bottom: auto; top: 5%; }
+  #toast.bad { color: var(--red); } #toast.good { color: var(--amber); }
+  #controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
+  .btn { font: inherit; font-size: 18px; font-weight: 700; min-height: 60px; border: 1px solid #ffab2e88; border-radius: 6px;
+    cursor: pointer; color: var(--amber); background: linear-gradient(#2a2621, #1a1815); touch-action: manipulation; }
+  .btn:hover { border-color: var(--amber); } .btn:active { background: #100e0c; }
+  #door.open { color: var(--red); border-color: var(--red); }
+  #drive { color: #9fd8b4; border-color: #9fd8b477; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #app:not([data-phase=judge], [data-phase=road]) #controls { opacity: .4; }
+  #panel { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; overflow: auto;
+    background: linear-gradient(#000c, #000b 35%, #000b); }
+  #panel[hidden] { display: none; }
+  #card { width: 100%; max-width: 420px; display: grid; gap: 16px; }
+  #card h1 { font-size: 44px; text-align: center; padding: 14px; line-height: 1.1; }
+  #card h2 { font-size: 25px; line-height: 1.25; font-weight: 600; text-wrap: balance; }
+  #card p, #card li { line-height: 1.5; font-size: 17px; }
+  #card ul, #card ol { padding-left: 22px; display: grid; gap: 6px; }
+  #card h3 { font-size: 20px; font-weight: 600; }
+  #card dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 16px; line-height: 1.4; }
+  #card dt { font-weight: 600; color: var(--amber); } .hearts { color: var(--red); }
+  .key { border: 1px solid #ffab2e88; color: var(--amber); border-radius: 4px; padding: 0 6px; font-weight: 600; white-space: nowrap; }
+  .key.go { color: #9fd8b4; border-color: #9fd8b477; }
+  #card .note { color: var(--muted); font-size: 15px; }
+  #card .btn { width: 100%; }
+  .btn.alt { min-height: 44px; font-size: 16px; color: var(--text); border-color: #ffffff3a; background: none; }
+  .routes { display: grid; gap: 8px; }
+  .route { display: grid; gap: 2px; text-align: left; padding: 9px 14px; min-height: 0; }
+  .route small { font-weight: 400; font-size: 14px; color: var(--muted); }
+  .route:disabled { opacity: .5; cursor: default; color: var(--text); border-color: #ffffff3a; }
+  @media (max-height: 480px) { #hud { gap: 4px; padding: 6px 10px; } .btn { min-height: 46px; } #controls { padding: 8px; } }
+</style>
+</head>
+<body>
+<main id="app" data-phase="title">
+  <header id="hud">
+    <div class="led" id="sign">Last Bus</div>
+    <div id="stats">
+      <span id="lives" role="img"></span><span id="score">0</span>
+      <button id="mute" aria-pressed="false">Mute</button>
+    </div>
+    <div id="bar"><i></i></div>
+  </header>
+
+  <div id="stage">
+    <canvas id="view" aria-label="View from the driver's seat"></canvas>
+    <div id="toast" role="status"></div>
+  </div>
+
+  <div id="controls">
+    <button class="btn" id="door">Open door</button>
+    <button class="btn" id="drive">Drive off</button>
+  </div>
+  <div id="panel"><div id="card"></div></div>
+</main>
+
+<script id="scene" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform vec2 uRes, uTorch;
+uniform vec3 uPax, uPaxB;   // two figures: the passenger, and a second one (companion, pursuer, or someone in the road)
+uniform vec4 uVar, uVarB;   // seed, act, scare, fade
+uniform ivec4 uWho, uWhoB;  // clue, outfit, lookalike prop, pose
+uniform float uTime, uLook, uTravel, uSpeed, uDoor, uTorchR, uTorchI, uTurnB, uGone, uMirror;
+uniform int uPlace, uHard;
+vec3 gPos; float gSeed, gAct, gScare, gTurn; int gClue, gOutfit, gDecoy, gPose; // whichever figure is being drawn
+float gSize, gLegs, gYaw;
+void who(int i){
+  gPos = i == 0 ? uPax : uPaxB; ivec4 w = i == 0 ? uWho : uWhoB; vec4 v = i == 0 ? uVar : uVarB;
+  gClue = w.x; gOutfit = w.y; gDecoy = w.z; gPose = w.w; gSeed = v.x; gAct = v.y; gScare = v.z; gTurn = i == 0 ? 0. : uTurnB;
+  gSize = gClue == 5 || gDecoy == 5 ? mix(.64, 1., gScare)                               // a toyol, or a real child
+        : gClue == 10 ? mix(uHard == 1 ? 1.06 : 1.12, 1., gScare) : gDecoy == 10 ? 1.08            // a genderuwo, or just a big man
+        : gClue == 20 ? mix((uHard == 1 ? 1.08 : 1.15) + .3 * gAct, 1., gScare)                // a pret is tall, and getting taller
+        : gClue == 22 ? mix(uHard == 1 ? 1.1 : 1.2, 1., gScare) : 1.;                           // a kapre is a giant
+  gLegs = gClue == 6 ? mix((uHard == 1 ? 1.25 : 1.45) + .55 * gAct, 1., gScare)        // hantu galah: legs like poles, and still growing
+        : gClue == 11 ? mix(.3, 1., gScare)                                             // suster ngesot: never on her feet
+        : gClue == 21 ? mix(1. + .4 * gAct, 1., gScare) : 1.;                           // a tikbalang's legs get longer
+  // a sundel bolong waits with her back to you (so does someone with a backpack) until the door opens
+  gYaw = gPose != 4 && (gClue == 9 || (gDecoy == 9 && gClue < 0)) ? 3.14159 * (1. - gScare) : 0.;
+}
+out vec4 frag;
+// Metres. x right, y up, z ahead. The bus never moves; the world slides past by uTravel.
+const vec3 CAM = vec3(.55, 1.75, 0.);
+
+float hash(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float hash1(float n){ return fract(sin(n * 91.37) * 43758.5453); }
+float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p){ return noise(p) * .5 + noise(p * 2.1 + 3.) * .27 + noise(p * 4.3 + 7.) * .15 + noise(p * 8.7) * .08; }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+float smax(float a, float b, float k){ return -smin(-a, -b, k); }
+float ell(vec3 p, vec3 r){ float a = length(p / r), b = length(p / (r * r)); return a * (a - 1.) / max(b, 1e-4); }
+float cap(vec3 p, vec3 a, vec3 b, float r){ p -= a; b -= a; return length(p - b * clamp(dot(p, b) / dot(b, b), 0., 1.)) - r; }
+float cone(vec3 p, vec3 a, vec3 b, float r, float s){ p -= a; b -= a; float h = clamp(dot(p, b) / dot(b, b), 0., 1.); return length(p - b * h) - mix(r, s, h); }
+float box(vec3 p, vec3 b, float r){ vec3 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r; }
+float box2(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+float ring(vec3 p, float R, float r){ return length(vec2(length(p.xy) - R, p.z)) - r; }
+vec2 U(vec2 a, vec2 b){ return a.x < b.x ? a : b; }
+
+/* ---- passenger: faces the bus, feet at origin ---- */
+bool longHair(){ return gOutfit == 0 || gOutfit == 2 || gOutfit == 4 || gOutfit == 6 || gOutfit == 9; }
+bool coverFace(){ return uHard == 1 && gScare < .01 && (gOutfit == 4 || gClue == 4 || gDecoy == 4); }
+vec3 lift(){ // a penanggalan's head is not attached, and it drifts; a rokurokubi's rides up on its neck
+  if (gClue == 7) return vec3(.06 * sin(uTime * .8) * gAct, ((uHard == 1 ? .04 : .07) + .15 * gAct) * (1. - gScare), 0.);
+  if (gClue == 18) return vec3(.05 * sin(uTime * .9) * gAct, .24 * gAct * (1. - gScare), 0.); // a krasue's head comes away
+  if (gClue == 14) return vec3(.13 * sin(uTime * .7) * gAct, ((uHard == 1 ? .05 : .1) + .28 * gAct) * (1. - gScare), 0.);
+  return vec3(0);
+}
+vec3 toHead(vec3 q){
+  vec3 h = q - vec3(0., 1.5 + sin(uTime * 1.6) * .003, .012);
+  h -= lift();
+  if (gSize < .99) h *= .82; // a child's head is big for its body
+  h.yz = rot((gClue == 4 || gDecoy == 4) && gScare < .01 ? .12 : gPose == 3 ? .3 : -.17) * h.yz;
+  if (gClue == 0) h.xy = rot(gAct * .45 * (1. - gScare)) * h.xy; // her head slowly tips over
+  h.xz = rot(sin(uTime * .5 + gSeed * 9.) * .1 + gScare * sin(uTime * 55.) * .1) * h.xz;
+  if (gClue == 12) h.xz = rot(12.566 * gAct * (1. - gScare)) * h.xz; // a jelangkung's head turns all the way round
+  if (gClue == 9 && gYaw > 1.) h.xz = rot(2.5 * gAct) * h.xz;         // she looks back over her shoulder
+  return h;
+}
+vec2 headMap(vec3 h){
+  float far = length(h + vec3(0., .05, 0.)) - .24;
+  if (far > .12) return vec2(far, 1.);
+  if (gClue == 12 && gScare < .01) return U(vec2(length(h - vec3(0, -.01, 0)) - .1, 17.), vec2(cap(h, vec3(0, -.09, 0), vec3(0, -.24, 0), .016), 10.)); // a painted coconut shell on a stick
+  vec3 m = vec3(abs(h.x), h.yz);
+  float drop = gScare * .035;
+  float d = ell(h - vec3(0, .035, -.012), vec3(.077, .092, .096));
+  d = smin(d, ell(h - vec3(0, -.043 - drop * .5, .016), vec3(.0535, .078 + drop * .5, .068)), .05);
+  d = smin(d, length(m - vec3(.036, -.012, .052)) - .025, .045);
+  d = smin(d, length(h - vec3(0, -.098 - drop, .064)) - .018, .035);
+  vec2 res = vec2(d, 1.);
+  bool blank = gClue == 4 && gScare < .01;
+  if (!blank) {
+    d = smin(d, ell(m - vec3(.028, .032, .078), vec3(.026, .009, .012)), .022);
+    vec3 e = m - vec3(.0305, .008, .0735);
+    d = smax(d, -(length(m - vec3(.031, .008, .1)) - .0195 - gScare * .012), .016);
+    d = smin(d, cone(h, vec3(0, .012, .083), vec3(0, -.024, .101), .0052, .0078), .018);
+    d = smin(d, length(m - vec3(.0092, -.0275, .092)) - .0058, .009);
+    d = smin(d, ell(h - vec3(0, -.0555 + 5. * h.x * h.x, .083), vec3(.024, .0042, .0075)), .01);
+    d = smin(d, ell(h - vec3(0, -.0645 + 7. * h.x * h.x, .0815), vec3(.02, .0052, .0085)), .01);
+    d = smax(d, -cap(m, vec3(0, -.0598, .0925), vec3(.024, -.0565, .081), .0009), .003);
+    if (gScare > .01) d = smax(d, -ell(h - vec3(0, -.072 - drop * .4, .085), vec3(.012 + .022 * gScare, .004 + .042 * gScare, .05)), .01);
+    else {
+      float open = .0088 * (1. - pow(min(abs(e.x + .0005) / .0155, 1.), 2.));
+      if (gDecoy == 4) open *= .55;
+      float blink = step(.985, fract(uTime * .23 + gSeed * 5.)); open *= 1. - blink;
+      d = smin(d, max(length(e) - .0168, open - abs(e.y + (gDecoy == 4 ? .003 : 0.))), .004);
+    }
+    d = min(d, ell(m - vec3(.079, 0, -.008), vec3(.01, .028, .017)));
+    res = vec2(d, 1.);
+    if (gScare < .3) res = U(res, vec2(length(e) - .0154, 12.));
+  }
+  if (gClue != 7 && !(gClue == 18 && gAct > .05)) { d = smin(res.x, cap(h, vec3(0, -.07, -.02), vec3(0, -.21, -.028), .046), .03); if (d < res.x) res = vec2(d, 1.); }
+  if ((gOutfit == 2 || gClue == 2) && gScare < .3) { // the mask slides down when the torch leaves her face
+    float k = ell(h - vec3(0, -.052 - .075 * gAct, .058), vec3(.058, .043, .052));
+    res = U(res, vec2(max(k, -h.z + .03), 13.));
+  }
+  return res;
+}
+vec2 hairMap(vec3 h){
+  float a = atan(h.x, h.z), strand = sin(a * 70. + sin(h.y * 30.) * 1.5) * .0012 + sin(a * 23.) * .0018;
+  vec3 m = vec3(abs(h.x), h.yz);
+  if ((gClue == 5 && uHard == 0) || (gClue == 12 && gScare < .01 && gOutfit != 1)) return vec2(1., 2.); // bald
+  if (gOutfit == 1) {
+    float d = smax(ell(h - vec3(0, .028, -.03), vec3(.122, .142, .128)), -ell(h - vec3(0, -.03, .1), vec3(.088, .15, .12)), .015);
+    d = smin(d, ell(h - vec3(0, -.19, -.035), vec3(.135, .045, .09)), .04);
+    vec2 c = vec2(cap(m, vec3(.035, -.2, .085), vec3(.04, -.36, .125), .0045), 15.); // drawstrings
+    float hr = smax(ell(h - vec3(0, .042, -.02), vec3(.088, .099, .108)), -ell(h - vec3(.02, -.035, .11), vec3(.07, .1, .075)), .012);
+    return U(U(vec2(d, 3.), c), vec2((hr + strand) * .8, 2.));
+  }
+  float d = smax(ell(h - vec3(0, .042, -.02), vec3(.09, .101, .11)), -ell(h - vec3(0, -.03, .11), vec3(.064, .098, .075)), .012);
+  if (gOutfit == 5) {
+    d = max(d, -h.y - .035 - h.z * .3);
+    if (gSeed > .5 && gDecoy != 16) { // no cap under an umbrella: the peak would poke through the paper
+      float c = max(ell(h - vec3(0, .05, -.012), vec3(.096, .096, .112)), .045 - h.y);
+      c = min(c, max(ell(h - vec3(0, .045, .105), vec3(.07, .012, .075)), .02 - h.z));
+      return U(vec2(d + strand, 2.), vec2(c, 14.));
+    }
+    return vec2((d + strand) * .8, 2.);
+  }
+  if (gOutfit == 3 || gOutfit == 7 || gOutfit == 8) d = smin(d, ell(h - vec3(0, .135, -.05), vec3(.05, .04, .05)), .015);
+  if (longHair()) {
+    d = smin(d, box(h - vec3(0, -.2, -.075), vec3(.105, .27, .032), .03), .06);
+    if (gClue == 9) d = max(d, -box(h - vec3(0, -.37, -.09), vec3(uHard == 1 ? .03 : .055, .17, .09), .02)); // parted, so the hollow shows
+    float w = .004 * sin(h.y * 22.);
+    vec3 k = m; k.z = (k.z - .02 - .13 * smoothstep(-.05, -.24, k.y)) * 2.2;
+    d = smin(d, cone(k, vec3(.078, .04, 0), vec3(.088 + w, -.40, 0), .027, .014) * .6, .035);
+  }
+  if (coverFace()) d = smin(d, cone(h, vec3(-.024, .085, .055), vec3(-.047, -.24, .115), .036, .024), .035);
+  if (gOutfit == 7) return U(vec2((d + strand) * .8, 2.), vec2(ell(h - vec3(0, .125, .035), vec3(.07, .03, .045)), 15.)); // nurse's cap
+  return vec2((d + strand) * .8, 2.);
+}
+float skirt(vec3 q, float top, float hem, float r0, float r1, float k){
+  float t = clamp((top - q.y) / (top - hem), 0., 1.), a = atan(q.z, q.x);
+  float r = mix(r0, r1, t * .6 + t * t * .4) + k * t * sin(a * 9. + sin(a * 4.) * 1.5 + q.y * 3.);
+  return max((length(q.xz * vec2(1., 1.22)) - r) * .7, max(q.y - top, hem - q.y));
+}
+float flower(vec3 q, vec3 c, float s){
+  q = (q - c) / s; float r = length(q.xz), a = atan(q.z, q.x);
+  return max((r - .046 * (.45 + .55 * abs(cos(a * 2.5)))) * .55, abs(q.y - .01 - r * .35) - .004) * s;
+}
+float kasa(vec3 q){ // a half-open paper umbrella, big enough to stand under
+  return max(cone(q, vec3(0, .8, 0), vec3(0, 1.93, 0), .44, .04) + .012 * sin(atan(q.x, q.z) * 14.), .8 - q.y) * .8;
+}
+float waist(){ return gClue == 23 ? ((uHard == 1 ? .06 : .13) + .22 * gAct) * (1. - gScare) : 0.; } // a manananggal's two halves do not quite meet
+vec3 split(vec3 q){ float g = waist(); if (q.y > 1.03 + g) { q.y -= g; q.x -= g * .3 * sin(uTime * 1.2); } else q.y = min(q.y, 1.03); return q; } // and her top half drifts
+vec2 human(vec3 q){
+  float gy = max(0., min(q.y - 1.03, 1.03 + waist() - q.y)); q = split(q);
+  if (gClue == 16) { // kasa-obake: nobody is under this umbrella. One leg, a wooden sandal, and a tongue
+    float o = max(gAct, gScare);
+    vec2 r = U(vec2(kasa(q), 11.), vec2(min(cone(q, vec3(0, .85, 0), vec3(0, .1, 0), .055, .036), max(ell(q - vec3(0, .07, .04), vec3(.045, .04, .11)), .045 - q.y)), 1.));
+    r = U(r, vec2(min(box(q - vec3(0, .04, .04), vec3(.06, .008, .13), .004), box(vec3(q.x, q.y - .016, abs(q.z - .04) - .06), vec3(.055, .016, .012), .003)), 17.));
+    if (o > .05) r = U(r, vec2(cone(q, vec3(0, 1.26, .26), vec3(0, 1.26 - .4 * o, .27 + .17 * o), .03, .045), 16.));
+    return r;
+  }
+  float bound = gClue == 1 ? 1. : 0.;
+  vec3 m = vec3(abs(q.x), q.yz);
+  vec3 h = toHead(q);
+  vec2 res = U(headMap(h), hairMap(h));
+  if (gClue == 22 && gScare < .01) { float L = uHard == 1 ? .1 : .17, R = uHard == 1 ? .012 : .02; vec3 A = vec3(.012, -.064, .085), B = A + vec3(.78, -.2, .6) * L; // a kapre's cigar
+    res = U(res, vec2(cap(h, A, B, R), 17.)); res = U(res, vec2(length(h - B) - R * .95, 16.)); }
+  if (gDecoy == 22 && gClue != 22) { vec3 A = vec3(.012, -.064, .09), B = A + vec3(.02, -.008, .075); // only a cigarette
+    res = U(res, vec2(cap(h, A, B, .0045), 15.)); res = U(res, vec2(length(h - B) - .0055, 16.)); }
+  if (gDecoy == 12) res = U(res, vec2(max(length(h - vec3(0, .02, -.01)) - .137, -box(h - vec3(0, -.01, .12), uHard == 1 ? vec3(.065, .03, .08) : vec3(.085, .05, .08), .02)), 5.)); // motorbike helmet
+
+  // torso
+  float br = sin(uTime * 1.6) * .003, th = gOutfit == 1 ? .03 : gOutfit == 2 ? .022 : gOutfit == 5 ? .02 : gOutfit == 6 || gOutfit == 8 ? .012 : gOutfit == 7 || gOutfit == 9 ? .008 : .004;
+  float d = ell(q - vec3(0, 1.19, 0), vec3(.152, .18, .102 + br));
+  d = smin(d, ell(q - vec3(0, 1.03, 0), vec3(.135, .17, .092)), .08);
+  d = smin(d, ell(q - vec3(0, .91, -.005), vec3(.16, .14, .112)), .08);
+  d = smin(d, length(m - vec3(.138, 1.285, -.005)) - .05, .08) - th;
+  d += .002 * sin(q.y * 42. + sin(q.x * 17.) * 2.5 + q.z * 13.) * smoothstep(1.25, .95, q.y);
+  if (gOutfit == 1 || gOutfit == 3) d = max(d, (gOutfit == 1 ? .95 : .985) - q.y);
+  float torso = d;
+
+  // lower half
+  if (gOutfit == 0) res = U(res, vec2(skirt(q, 1.02, .2, .14, .245, .014), 3.));
+  if (gOutfit == 4) res = U(res, vec2(skirt(q, 1.02, .24, .14, .23, .02), 3.));
+  if (gOutfit == 1) res = U(res, vec2(skirt(q, 1., .2, .185, mix(.185, .1, bound), .005), 7.));
+  if (gOutfit == 3) res = U(res, vec2(skirt(q, 1., .2, .15, .19, .006), 4.));
+  if (gOutfit == 2) res = U(res, vec2(skirt(q, 1.05, .5, .165, .225, .012), 3.));
+  if (gOutfit == 6) res = U(res, vec2(skirt(q, 1.02, .1, .15, .2, .008), 3.)); // baju kurung
+  if (gOutfit == 7) res = U(res, vec2(skirt(q, 1.02, .42, .14, .2, .006), 3.)); // nurse's uniform
+  if (gOutfit == 8) res = U(res, vec2(skirt(q, 1.02, .1, .15, .19, .004), 3.)); // kimono
+  if (gOutfit == 9) res = U(res, vec2(skirt(q, 1.02, .5, .15, .25, .02), 4.));  // school uniform
+  bool trousers = gOutfit == 2 || gOutfit == 5;
+  if (trousers && gClue != 13) {
+    float tn = gClue == 6 ? .5 : 1.;
+    float l = min(cone(m, vec3(.08, .9, 0), vec3(.088, .5, .012), .085 * tn, .066 * tn), cone(m, vec3(.088, .5, .012), vec3(.088, .1, -.005), .066 * tn, .056 * tn));
+    l += .003 * sin(q.y * 60. + q.x * 30.) * smoothstep(.5, .15, q.y);
+    if (bound > .5) l = max(l, .4 - q.y);
+    if (gClue == 21 && uHard == 0) l = max(l, .3 - q.y); // trousers too short to hide the shanks
+    res = U(res, vec2(l * .85, 4.));
+  }
+  if (bound > .5) {
+    float r = mix(.062, .125, smoothstep(.1, .5, q.y)) + .04 * smoothstep(.09, 0., q.y);
+    float w = max((length(q.xz * vec2(1., 1.1)) - r - .003 * sin(q.y * 70. + q.x * 40.)) * .7, max(q.y - .5, -q.y));
+    res = U(res, vec2(w, 7.));
+    vec3 k = q.xzy - vec3(0, 0, .1);
+    res = U(res, vec2(min(min(ring(k, .066, .009), ring(k - vec3(0, 0, .02), .068, .009)), cap(q, vec3(.0, .11, .066), vec3(.03, .02, .1), .007)), 8.));
+  } else if (gClue != 13) {
+    if (!trousers) res = U(res, vec2(cone(m, vec3(.075, .5, 0), vec3(.07, .06, 0), .045, .034), gDecoy == 1 || gOutfit == 7 ? 15. : 1.));
+    float f = max(smin(ell(m - vec3(.076, .03, .065), vec3(.043, .04, .115)), ell(m - vec3(.074, .05, -.01), vec3(.04, .05, .05)), .03), -q.y);
+    if (gClue == 21) { // a tikbalang has hooves, and a horse's shanks above them
+      f = max(cone(m, vec3(.08, .13, 0), vec3(.08, 0, .015), .04, .062), -q.y);
+      res = U(res, vec2(cone(m, vec3(.085, .5, .01), vec3(.08, .1, 0), .05, .03) + .004 * sin(q.y * 120.), 17.));
+    } else if (gDecoy == 21) f = max(min(ell(m - vec3(.08, .04, .06), vec3(.058, .055, .135)), cone(m, vec3(.086, .3, .005), vec3(.084, .05, 0), .066, .06)), -q.y); // heavy boots
+    res = U(res, vec2(f, gClue == 21 ? 15. : gDecoy == 21 ? 18. : trousers || gOutfit == 9 ? 5. : gDecoy == 1 || gOutfit == 7 || gOutfit == 8 ? 15. : 1.));
+  }
+
+  // arms
+  bool right = q.x > 0.;
+  bool longArm = gClue == 3 && !right, behind = gClue == 2 && right, phone = gDecoy == 4 && gClue != 2 && right;
+  vec3 S = vec3(.158, 1.275, -.005), E = vec3(.205, 1.05, -.025), W = vec3(.225, .83, .035);
+  if (longArm) { E = vec3(.24, .93, -.01); W = vec3(.255, uHard == 1 ? .52 : .42, .06); }
+  if (behind) { E = vec3(.262, 1.06, -.09); W = vec3(.17, .95, -.15); }
+  if (phone) { E = vec3(.235, 1.06, .04); W = vec3(.085, 1.1, .19); }
+  if ((gClue == 23 || gDecoy == 23) && !longArm && !behind && !phone) { E = vec3(.24, 1.13, .02); W = vec3(.15, 1.15, .12); } // hands held clear of the waist
+  if (longArm && gAct > 0.) { E = mix(E, vec3(.3, 1.32, .4), gAct); W = mix(W, vec3(.42, 1.52, .8), gAct); } // her hand climbs the glass towards the door release
+  if (gClue == 8 && gAct > 0.) { E = mix(E, vec3(.2, 1.1, .12), gAct); W = mix(W, vec3(.12, 1.3, .3), gAct); } // a langsuir's hands come up to the glass
+  if (gClue == 13 && gAct > 0.) { E = mix(E, vec3(.25, .9, .1), gAct); W = mix(W, vec3(.2, .5, .28), gAct); } // a teke-teke goes down on her hands
+  if (gClue == 19 && gAct > 0.) { float fl = .5 + .5 * sin(uTime * 7.); E = mix(E, vec3(.33, 1.3 + .1 * fl, 0), gAct); W = mix(W, vec3(.55, 1.2 + .35 * fl, 0), gAct); } // a krahang beats its wings
+  bool knock = gPose == 2 && right;
+  if (gPose == 1) { E = vec3(.27, 1.44, .02); W = vec3(.2 + .13 * sin(uTime * 9. + (right ? 0. : 1.7)), 1.7, .06); }       // waving the bus down
+  if (knock) { E = vec3(.21, 1.18, .16); W = vec3(.13, 1.36 + .05 * sin(uTime * 15.), .4); }                               // pounding on the glass
+  vec3 D = normalize(W - E);
+  bool sleeve = gOutfit != 3 && gOutfit != 4;
+  float arm = min(cone(m, S, E, .04, .034), cone(m, E, W, .035, .024));
+  if (sleeve) {
+    vec3 C = longArm ? mix(E, W, .35) : W;
+    float t = (gOutfit == 0 ? .006 : .014), sl = min(cone(m, S, E, .043 + t, .038 + t), cone(m, E, C, .038 + t, .034 + t));
+    sl += .0012 * sin(m.y * 60. + m.z * 40. + m.x * 30.);
+    torso = smin(torso, sl, .035);
+  } else if (gOutfit == 4) torso = smin(torso, cone(m, S, mix(S, E, .55), .046, .058), .03);
+  if (gOutfit == 8) torso = smin(torso, box(m - mix(E, W, .55) + vec3(0, .1, 0), vec3(.014, .14, .07), .012), .02); // hanging kimono sleeves
+  if (gClue == 9) torso = smax(torso, -ell(q - vec3(0, 1.13, -.11), uHard == 1 ? vec3(.045, .07, .07) : vec3(.07, .1, .08)), .015); // the hollow in her back
+  res = U(res, vec2(torso * .8, 3.));
+  if (gClue == 24 || gDecoy == 24) res = U(res, vec2(max(torso - .014, abs(dot(q.xy - vec2(0, 1.15), vec2(.73, -.68))) - .05), 15.)); // a baby sling
+  res = U(res, vec2(arm, 1.));
+  float len = longArm ? .13 : .085;
+  float id = clamp(floor((m.z - W.z - D.z * .1) / .0165) + .5, -1.5, 1.5) * .0165;
+  float hand = smin(cap(m, W, W + D * .055, .024), box(m - W - D * .06, vec3(.013, .034, .032), .012), .02);
+  hand = smin(hand, cap(m - vec3(0, 0, id), W + D * .085, W + D * (.085 + len) - vec3(.012, 0, 0), .0078), .008);
+  hand = smin(hand, cap(m, W + D * .03, W + D * .09 + vec3(-.012, 0, .04), .009), .012);
+  if (phone || behind || knock) hand = length(m - W - D * .05) - .038;
+  if (gClue == 20) hand = ell(m - W - D * (uHard == 1 ? .1 : .15) - vec3(.05, 0, 0), uHard == 1 ? vec3(.07, .12, .022) : vec3(.1, .18, .024)) + .004 * sin(m.x * 110.); // hands as big as palm leaves
+  res = U(res, vec2(hand, gDecoy == 10 ? 18. : 1.)); // gloves
+  if (gClue == 19) res = U(res, vec2(ell(m - mix(E, W, .5) - vec3(.08, 0, .02), uHard == 1 ? vec3(.13, .13, .02) : vec3(.17, .17, .022)), 17.)); // a winnowing basket tied to each arm
+  if (gClue == 10) { // fur spilling out of the sleeves
+    float fur = min(hand, cone(m, mix(E, W, uHard == 1 ? .85 : .45), W, .056, .05)) - (uHard == 1 ? .008 : .022);
+    res = U(res, vec2((fur + .006 * sin(m.y * 90.) * sin(m.z * 80. + m.x * 70.)) * .7, 2.));
+  }
+  if (gClue == 8) res = U(res, vec2(cone(m - vec3(0, 0, id), W + D * (.08 + len), W + D * (.085 + len + (uHard == 1 ? .07 : .13)) - vec3(.012, 0, 0), .008, .0015), 15.)); // nails like knives
+
+  if (gClue == 13) res.x = max(res.x, (uHard == 1 ? .3 : .45) - q.y); // nothing at all below the hem
+  if (gClue == 14) { // the neck that carries the head up
+    vec3 L = lift(), A = vec3(0, 1.3, -.02), B = vec3(L.x, 1.42 + L.y, -.015), M = mix(A, B, .5) - vec3(L.x * .45, 0, 0);
+    res = U(res, vec2(smin(cap(q, A, M, .04), cap(q, M, B, .04), .03), 1.));
+  }
+  if (gClue == 18 && gAct > .05) { vec3 L = lift(); res = U(res, vec2(cap(q, vec3(0, 1.34, 0), vec3(L.x, 1.41 + L.y, 0), .02), 16.)); } // light trails under her head
+  // clues
+  if (gClue == 0) {
+    float f = min(flower(q, vec3(.17, .0, .2), 1.1), flower(q, vec3(-.14, .0, .27), .95));
+    if (uHard == 0) f = min(f, min(flower(q, vec3(-.27, .0, .13), 1.15), min(flower(q, vec3(.3, .0, .1), 1.), flower(q, vec3(.02, .0, .33), 1.05))));
+    res = U(res, vec2(f, 9.));
+  }
+  if (gClue == 2) {
+    vec3 a = q - (uHard == 1 ? vec3(.225, .93, -.06) : vec3(.27, .93, -.04));
+    a.xy = rot(-.75) * a.xy;
+    float bl = min(cap(a, vec3(-.006, .0, 0), vec3(.014, -.15, 0), .0065), cap(a, vec3(.006, .0, 0), vec3(-.014, -.15, 0), .0065));
+    res = U(res, vec2(bl, 6.));
+    res = U(res, vec2(min(ring(a - vec3(-.024, .035, 0), .021, .006), ring(a - vec3(.024, .035, 0), .021, .006)), 16.));
+  }
+  // innocent lookalikes
+  if (gDecoy == 0) {
+    vec3 a = q - vec3(.18, .012, .2), b = q - vec3(-.17, .012, .25);
+    float r = uHard == 1 ? .75 * (min(length(a) - .03, length(b) - .026) + .007 * sin(q.x * 160.) * sin(q.z * 140.) * sin(q.y * 150.))
+                         : min(ell(a, vec3(.06, .006, .028)), ell(b, vec3(.035, .006, .06)));
+    res = U(res, vec2(r, uHard == 1 ? 7. : 17.));
+  }
+  if (gDecoy == 2) {
+    if (uHard == 1) { res = U(res, vec2(cap(q, vec3(.262, .77, .05), vec3(.285, .62, .06), .023), 6.)); res = U(res, vec2(cap(q, vec3(.257, .8, .05), vec3(.26, .785, .05), .021), 16.)); }
+    else { res = U(res, vec2(box(q - vec3(.262, .52, .06), vec3(.1, .075, .035), .02), 18.)); res = U(res, vec2(ring((q - vec3(.262, .62, .06)) * vec3(1, .7, 1), .05, .007), 18.)); }
+  }
+  bool under = gDecoy == 16 && gClue < 0 && gPose != 1 && gPose != 2; // the living wait under the umbrella; a ghost only carries one
+  if (under) res = U(res, vec2(kasa(q), 11.));
+  if (gDecoy == 3 || (gDecoy == 16 && !under)) {
+    res = U(res, vec2(cone(q, vec3(-.25, .74, .06), vec3(-.262, .16, .09), .024, .012), gDecoy == 16 ? 11. : uHard == 1 ? 19. : 18.));
+    res = U(res, vec2(cap(q, vec3(-.262, .16, .09), vec3(-.264, .08, .092), .004), 6.));
+  }
+  if (gDecoy == 6) res = U(res, vec2(cap(q, vec3(-.3, 0, .06), vec3(-.3, 2.3, .06), .02), 10.));     // carrying a bamboo pole
+  if (gDecoy == 7) res = U(res, vec2(ell(q - vec3(0, 1.375, 0), vec3(.092, .05, .088)), 11.));       // a thick scarf
+  if (gDecoy == 13) res = U(res, vec2(skirt(q, 1.02, .02, .15, .25, .012), 18.));                    // a skirt down to the ground
+  if (gDecoy == 14) res = U(res, vec2(ell(q - vec3(0, 1.385, 0), vec3(.085, .075, .082)), 15.));     // a scarf wound high
+  if (gDecoy == 15) res = U(res, vec2(ell(q - vec3(0, 1.3, -.01), vec3(.215, .05, .135)) + .004 * sin(q.x * 150.) * sin(q.z * 150.), 15.)); // a white fur shawl
+  if (gDecoy == 17) res = U(res, vec2(box(q - vec3(0, -.08, .02), vec3(.2, .075, .16), .01), 17.));                       // the crate
+  if (gDecoy == 18) res = U(res, vec2(length(q - vec3(0, 1.2, .135)) - .02, 16.));                                        // a glowing pendant
+  if (gDecoy == 19) res = U(res, vec2(ell(q - vec3(.27, .78, .1), vec3(.18, .18, .022)), 17.));                           // carrying one basket
+  if (gDecoy == 20) res = U(res, vec2(min(ell(q - vec3(.29, .6, .08), vec3(.12, .16, .012)), cap(q, vec3(.235, .8, .06), vec3(.27, .74, .08), .012)), 17.)); // a palm-leaf fan
+  if (gDecoy == 9) res = U(res, vec2(box(q - vec3(0, 1.12, -.15), vec3(.12, .16, .055), .04), 18.));   // backpack
+  if (gDecoy == 11) res = U(res, vec2(min(cap(q, vec3(.27, 1.22, 0), vec3(.34, 0, .04), .018), cap(q, vec3(.21, 1.22, -.04), vec3(.33, 1.22, .04), .022)), 6.)); // crutch
+  if (gDecoy == 8) for (int j = 0; j < 3; j++)                                                      // a handful of satay sticks
+    res = U(res, vec2(cap(q, vec3(.235, .86, .05), vec3(.215 + .025 * float(j), .6, .05 + .035 * float(j)), .0045), uHard == 1 ? 15. : 10.));
+  if (phone) res = U(res, vec2(box(q - vec3(.06, 1.2, .235), vec3(.037, .075, .005), .004), 18.));
+  if (gDecoy == 23) res = U(res, vec2(max(torso - .02, abs(q.y - 1.03) - (uHard == 1 ? .025 : .04)), 5.)); // a wide black belt
+  if (gClue == 24 || gDecoy == 24) { // the bundle in the sling, and who is in it
+    res = U(res, vec2(ell(q - vec3(-.03, 1.1, .15), vec3(.12, .085, .075)), 15.));
+    res = U(res, vec2(length(q - vec3(.06, 1.16, .17)) - .05, 1.));
+    if (gClue == 24) { float L = (uHard == 1 ? .035 : .06) + .05 * gAct;
+      for (int j = 0; j < 3; j++) res = U(res, vec2(cone(q, vec3(-.1 + .03 * float(j), 1.13, .215), vec3(-.11 + .035 * float(j), 1.13 - L * .5, .225 + L), .011, .002), 5.)); }
+  }
+  if (gClue == 23 && gAct > .05) { float a = gAct * (1. - gScare); // bat wings unfold from her back
+    float wg = ell(m - vec3(.1 + .4 * a, 1.36 + .12 * a + .04 * sin(uTime * 6.) * m.x, -.1), vec3(.42 * a + .01, .27, .012));
+    res = U(res, vec2(max(wg, .1 - length(vec2(mod(m.x, .22) - .11, m.y - 1.07 - .12 * a))) * .7, 18.)); }
+  if (gy > 0.) res.x = length(vec2(max(res.x, 0.), gy)); // nothing where her waist should be
+  return res;
+}
+
+/* ---- bus cab ---- */
+vec2 bus(vec3 p){
+  float bb = box(p - vec3(0, 1.4, -1.), vec3(1.5, 1.4, 2.5), 0.);
+  if (bb > .3) return vec2(bb, 22.);
+  float w = abs(p.x + 1.25) - .03;
+  w = max(w, -min(box2(vec2(p.z, p.y - 1.275), vec2(.56, .925), .05), box2(vec2(p.z + 1.95, p.y - 1.6), vec2(1.1, .5), .08)));
+  w = max(w, p.z - 1.3);
+  float r = max(abs(p.x - 1.25) - .03, -box2(vec2(p.z - .2, p.y - 1.65), vec2(.8, .5), .08));
+  float f = max(max(abs(p.z - 1.28) - .035, abs(p.x) - 1.28), -box2(vec2(p.x, p.y - 1.75), vec2(1.13, .58), .1));
+  float d = min(min(w, r), f);
+  d = min(d, box(p - vec3(0, 2.5, -1.), vec3(1.28, .05, 2.3), .01));
+  d = min(d, box(p - vec3(0, .27, -1.), vec3(1.24, .05, 2.25), .01));
+  vec2 res = vec2(d, 22.);
+  float da = box(p - vec3(0, .98, 1.05), vec3(1.22, .13, .22), .05);
+  da = smin(da, box(p - vec3(.55, 1.15, 1.0), vec3(.25, .08, .11), .04), .05);
+  res = U(res, vec2(da, 23.));
+  vec3 l = p - vec3(-1.31 - .07 * min(1., uDoor * 5.), 1.275, -1.16 * uDoor);
+  float leaf = max(max(box2(l.zy, vec2(.55, .915), .05), -box2(l.zy - vec2(0, .02), vec2(.49, .84), .05)), abs(l.x) - .018);
+  res = U(res, vec2(leaf, 23.));
+  res = U(res, vec2(min(cap(l, vec3(.05, -.35, .43), vec3(.05, .4, .43), .013), cap(p, vec3(-1.05, .3, .66), vec3(-1.05, 2.5, .66), .016)), 24.));
+  if (uLook < .9) {
+    res = U(res, vec2(box(p - vec3(.45, 2.2, 1.15), vec3(.2, .065, .012), .008), 31.));
+    res = U(res, vec2(cap(p, vec3(.45, 2.27, 1.17), vec3(.45, 2.42, 1.25), .012), 25.));
+    vec3 s = p - vec3(.55, 1.27, .68); s.yz = rot(.55) * s.yz;
+    res = U(res, vec2(min(ring(s, .21, .015), min(cap(vec3(abs(s.x), s.yz), vec3(0), vec3(.2, .02, 0), .012), ell(s, vec3(.055, .045, .03)))), 25.));
+    vec3 g = vec3(abs(p.x - .55), p.yz);
+    res = U(res, vec2(smin(ell(g - vec3(.185, 1.35, .7), vec3(.036, .042, .055)), cone(g, vec3(.195, 1.31, .66), vec3(.34, .98, .16), .034, .06), .04), 26.));
+  }
+  return res;
+}
+
+/* ---- roadside ---- */
+float verge(float x){ return x < 1.6 ? -(x + 1.75) : x - 4.95; }
+vec2 env(vec3 p){
+  float e = verge(p.x), z = p.z + uTravel;
+  float gy = .12 * smoothstep(-.03, .02, e);
+  if (uPlace == 3) gy -= .5 * smoothstep(1.7, 1.75, e);
+  vec2 res = vec2((p.y - gy) * .75, 20.);
+  if (abs(uPax.z) < 60. && p.x < 0.) { // bus stop sign
+    vec3 s = p - vec3(-2.75, 0, uPax.z + .72);
+    res = U(res, vec2(cap(s, vec3(0), vec3(0, 2.5, 0), .024), 27.));
+    res = U(res, vec2(box(s - vec3(0, 2.15, 0), vec3(.012, .2, .17), .01), 28.));
+  }
+  float c = uPlace >= 4 ? 9. : uPlace == 2 ? 6. : 4.5, id = floor(z / c), rnd = hash1(id + (p.x < 1.6 ? 0. : 77.));
+  vec3 t = vec3(e - 2.6 - rnd * 1.4, p.y, z - (id + .5) * c - (rnd - .5) * 1.2);
+  if (uPlace == 0) {
+    float d = cone(t, vec3(0), vec3(.1, 2.1 + rnd * .7, 0), .13, .08);
+    vec3 l = t - vec3(.1, 2.1 + rnd * .7, 0);
+    float a = atan(l.z, l.x), s = 6.2832 / 7.; a = mod(a + rnd * 6., s) - s * .5;
+    float R = length(l.xz); l = vec3(cos(a) * R, l.y, sin(a) * R);
+    l.y -= .75 * l.x - .55 * l.x * l.x;
+    float lf = max(ell(l - vec3(.9, 0, 0), vec3(.95, .03, .23 + .02 * sin(l.x * 40.))), -.0) * .42;
+    res = U(res, vec2(d, 27.)); res = U(res, vec2(lf, 29.));
+  } else if (uPlace == 1) {
+    res = U(res, vec2(cone(t, vec3(0), vec3(.5, 6., .3), .15, .09), 27.));
+    float fz = mod(z, 1.3) - .65;
+    res = U(res, vec2(min(box(vec3(e - 1.6, p.y - .55, fz), vec3(.035, .55, .04), .01), box(vec3(e - 1.6, abs(p.y - .7) - .2, 0), vec3(.02, .03, 1.), .005)), 27.));
+    res = U(res, vec2(box(vec3(e - 7., p.y - 1.4, t.z), vec3(1.5, 1.4, 1.2), .05), 30.));
+  } else if (uPlace == 2) {
+    float off = 1.75 + floor(rnd * 3.) * .35;
+    res = U(res, vec2(max(off - e, p.y - 4. - rnd * 3.) * .8, 30.));
+    res = U(res, vec2(min(cap(vec3(e - 1.35, p.y, t.z - 1.6), vec3(0), vec3(0, 7., 0), .11), box(vec3(e - off + .05, p.y - 2.55, t.z), vec3(.4, .03, 1.1), .01)), 27.));
+  } else if (uPlace == 3) {
+    float fz = mod(z, 1.1) - .55;
+    res = U(res, vec2(min(cap(vec3(e - 1.55, p.y, fz), vec3(0), vec3(0, 1.05, 0), .035), min(length(vec2(e - 1.55, p.y - 1.05)), length(vec2(e - 1.55, p.y - .6))) - .03), 27.));
+    res = U(res, vec2(box(vec3(e - 7.5, p.y - 1.5, t.z), vec3(1.4, 1.5, 1.6), .05), 30.));
+  } else if (uPlace == 5) { // kampung road: coconut palms, and a wooden house on stilts
+    float T = 5. + rnd * 1.5;
+    vec3 k = t - vec3(.6 * t.y * t.y / T / T, 0, 0), l = k - vec3(0, T, 0);
+    float a = atan(l.z, l.x), s = 6.2832 / 7.; a = mod(a + rnd * 6., s) - s * .5;
+    float R = length(l.xz); l = vec3(cos(a) * R, l.y, sin(a) * R);
+    l.y -= .35 * l.x - .22 * l.x * l.x;
+    res = U(res, vec2(cap(k, vec3(0), vec3(0, T, 0), .11) * .8, 27.));
+    res = U(res, vec2(ell(l - vec3(1.4, 0, 0), vec3(1.45, .04, .2)) * .4, 29.));
+    vec3 hs = vec3(e - 7.5, p.y, t.z);
+    res = U(res, vec2(box(hs - vec3(0, 2.1, 0), vec3(2., .8, 2.4), .05), 30.));
+    res = U(res, vec2(max(abs(hs.x) * .55 + hs.y - 4.2, max(2.9 - hs.y, abs(hs.z) - 2.7)) * .8, 27.));
+    res = U(res, vec2(cap(vec3(abs(hs.x) - 1.7, hs.y, abs(hs.z) - 2.), vec3(0), vec3(0, 1.4, 0), .08), 27.));
+  } else if (uPlace == 6) { // cemetery road: rows of low graves under frangipani trees
+    vec3 g = vec3(mod(e - 1.3, 1.6) - .8, p.y - gy, mod(z, 2.6) - 1.3);
+    float d = min(box(g - vec3(0, .1, 0), vec3(.3, .1, .75), .03), box(vec3(g.x, g.y - .34, abs(g.z) - .68), vec3(.15, .24, .04), .03));
+    res = U(res, vec2(max(d, 1.35 - e), 30.));
+    res = U(res, vec2(cone(t, vec3(0), vec3(.25, 2.6, .1), .17, .09), 27.));
+    res = U(res, vec2((length((t - vec3(.25, 3.4, .1)) * vec3(.75, 1.15, .75)) - 1.25 + .3 * sin(t.x * 3.) * sin(t.y * 4.) * sin(t.z * 3.)) * .5, 29.));
+  } else if (uPlace == 8) { // temple road: sugar palms, old chedis, and a spirit house by the stop
+    float T = 7. + rnd * 2.;
+    res = U(res, vec2(cap(t, vec3(0), vec3(0, T, 0), .14) * .9, 27.));
+    res = U(res, vec2((length((t - vec3(0, T + .6, 0)) * vec3(.8, 1.3, .8)) - 1.1 + .35 * sin(t.x * 5.) * sin(t.y * 6.) * sin(t.z * 5.)) * .5, 29.));
+    vec3 k = vec3(e - 7.5, p.y, t.z);
+    res = U(res, vec2(min(box(k - vec3(0, .5, 0), vec3(1.7, .5, 1.7), .05), min(ell(k - vec3(0, 1.9, 0), vec3(1.35, 1.6, 1.35)), cone(k, vec3(0, 3., 0), vec3(0, 7., 0), .5, .03))), 30.));
+    if (abs(uPax.z) < 60. && p.x < 0.) {
+      vec3 s = vec3(e - 1.7, p.y, p.z - uPax.z + .75);
+      res = U(res, vec2(min(cap(s, vec3(0), vec3(0, 1.25, 0), .05), box(s - vec3(0, 1.3, 0), vec3(.28, .03, .28), .01)), 27.));
+      res = U(res, vec2(box(s - vec3(0, 1.48, 0), vec3(.16, .15, .16), .01), 30.));
+      res = U(res, vec2(max(abs(s.z) * .9 + s.y - 1.86, max(1.62 - s.y, abs(s.x) - .26)) * .7, 32.));
+    }
+  } else if (uPlace == 9) { // provincial road: old mango trees full of fireflies, and a waiting shed at the stop
+    res = U(res, vec2(cone(t, vec3(0), vec3(.15, 3., .1), .26, .17), 27.));
+    res = U(res, vec2((length((t - vec3(.15, 4.6, .1)) * vec3(.6, .95, .6)) - 1.6 + .3 * sin(t.x * 3.) * sin(t.y * 4.) * sin(t.z * 3.)) * .5, 29.));
+    if (abs(uPax.z) < 60. && p.x < 0.) {
+      vec3 s = vec3(e - 1.6, p.y, p.z - uPax.z);
+      res = U(res, vec2(min(box(s - vec3(.55, 1.1, 0), vec3(.05, 1.1, 1.3), .01), box(vec3(s.x, s.y - 1.1, abs(s.z) - 1.25), vec3(.6, 1.1, .06), .01)), 30.));
+      res = U(res, vec2(box(s - vec3(.3, .42, 0), vec3(.17, .03, 1.15), .01), 27.));
+      res = U(res, vec2(max(abs(s.x) * .35 + s.y - 2.5, max(2.2 - s.y, max(abs(s.z) - 1.5, abs(s.x) - .85))) * .8, 32.));
+    }
+  } else if (uPlace == 7) { // shrine road: cedars, stone lanterns, and a small torii behind the stop
+    res = U(res, vec2(cap(t, vec3(0), vec3(0, 14., 0), .2 + .06 * rnd) * .9, 27.));
+    vec3 g = vec3(e - 1.5, p.y - gy, mod(z, 4.5) - 2.25);
+    res = U(res, vec2(min(cap(g, vec3(0), vec3(0, .78, 0), .06), min(box(g - vec3(0, .95, 0), vec3(.14, .13, .14), .02), box(g - vec3(0, 1.14, 0), vec3(.23, .035, .23), .02))), 30.));
+    if (abs(uPax.z) < 60. && p.x < 0.) {
+      float tz = p.z - uPax.z;
+      float d = min(cap(vec3(e - 2.1, p.y, abs(tz) - .95), vec3(0), vec3(0, 2.4, 0), .09), min(box(vec3(e - 2.1, p.y - 2.5, tz), vec3(.09, .07, 1.4), .03), box(vec3(e - 2.1, p.y - 2.08, tz), vec3(.05, .06, 1.1), .02)));
+      res = U(res, vec2(d, 32.));
+    }
+  } else {
+    float a = atan(t.z, t.x), R = length(t.xz);
+    float d = (R - .75 - .22 * sin(a * 6. + t.y * .8) - .12 * sin(a * 13. - t.y * 1.6) - .9 * exp(-t.y * 1.6)) * .45;
+    float s = 6.2832 / 9., b = mod(a, s) - s * .5;
+    d = min(d, (length(vec2(cos(b) * R - 1.55, sin(b) * R + .1 * sin(t.y * 2.))) - .035 - .02 * sin(t.y * 5.)) * .8);
+    res = U(res, vec2(d, 27.));
+    res = U(res, vec2((length((t - vec3(0, 6.2, 0)) * vec3(.6, 1.2, .6)) - 2.2 + .35 * sin(t.x * 3.) * sin(t.y * 4.) * sin(t.z * 3.)) * .5, 29.));
+  }
+  return res;
+}
+vec3 toPax(vec3 p){
+  vec3 d = p - gPos; d = (gTurn > .5 ? vec3(d.x, d.y, -d.z) : vec3(d.z, d.y, d.x)) / gSize;
+  d.xz = rot(gYaw) * d.xz;
+  if (gClue == 13) d.y += gAct * (1. - gScare) * (uHard == 1 ? .3 : .45);            // a teke-teke sinks until her hem is on the ground
+  if (gClue == 16) d.y -= abs(sin(uTime * 3.2)) * (.015 + .06 * gAct) * (1. - gScare); // a kasa-obake cannot stand still
+  if (gClue == 17) d.y -= ((uHard == 1 ? .1 : .2) + .12 * gAct + .012 * sin(uTime * 1.3)) * (1. - gScare); // Nang Tani's feet never touch the ground
+  if (gClue == 19) d.y -= (.3 + .03 * sin(uTime * 7.)) * gAct * (1. - gScare);                               // a krahang takes off
+  if (gClue == 21) d.y -= abs(sin(uTime * 4.)) * .04 * gAct * (1. - gScare);                                   // a tikbalang stamps
+  if (gDecoy == 17) d.y -= .16;                                                                             // standing on a crate
+  float hip = .95 * gLegs; d.y = d.y < hip ? d.y / gLegs : d.y - hip + .95; // everything below the hips stretches
+  return d;
+}
+vec2 fig(vec3 p, int i){
+  who(i);
+  vec3 q = toPax(p);
+  float b = cap(q, vec3(0, .25, 0), vec3(0, gDecoy == 6 ? 1.95 : gClue == 14 || gClue == 16 || gDecoy == 16 || gClue == 18 || gClue == 19 || gClue == 23 ? 1.75 : 1.45, 0), .42 + (gClue == 3 ? .95 * gAct : gClue == 19 ? .4 * gAct : gClue == 23 ? .55 * gAct : 0.)) * gSize * min(gLegs, 1.);
+  if (b > .15) return vec2(b, 1.);
+  vec2 h = human(q); h.x *= gSize * min(gLegs, 1.); // squashing space would overshoot, so step short
+  if (i == 1) h.x += uGone * (.04 + .32 * noise(q * 13.)); // an apparition comes apart
+  return h;
+}
+vec2 map(vec3 p){
+  vec2 d = U(U(bus(p), env(p)), fig(p, 0));
+  if (uPaxB.z < 60.) { vec2 b = fig(p, 1); b.y += 100.; d = U(d, b); }
+  return d;
+}
+vec3 normal(vec3 p, float e){
+  vec2 k = vec2(1, -1);
+  return normalize(k.xyy * map(p + k.xyy * e).x + k.yyx * map(p + k.yyx * e).x + k.yxy * map(p + k.yxy * e).x + k.xxx * map(p + k.xxx * e).x);
+}
+float shadow(vec3 p, vec3 l, float far){
+  float s = 1., t = .015;
+  for (int i = 0; i < 22; i++) { float d = map(p + l * t).x; s = min(s, 18. * d / t); t += clamp(d, .012, .3); if (s < .01 || t > far) break; }
+  return clamp(s, 0., 1.);
+}
+
+/* ---- surfaces ---- */
+void surface(float mat, vec3 p, inout vec3 n, out vec3 alb, out float gloss, out float spec, out vec3 glow){
+  alb = vec3(.1); gloss = 20.; spec = .1; glow = vec3(0);
+  vec3 q = split(toPax(p)), w = vec3(p.x, p.y, p.z + uTravel);
+  float e = verge(p.x);
+  if (mat < 20.) {
+    vec3 h = toHead(q);
+    vec3 skin = mix(vec3(.56, .33, .22), vec3(.23, .12, .07), fract(gSeed * 7.3));
+    if (gClue == 5) skin = mix(skin, vec3(.17, .27, .15), uHard == 1 ? .7 : .85);
+    if (gClue == 15) skin = mix(skin, vec3(.6, .72, .9), uHard == 1 ? .7 : .9); // a yuki-onna is the colour of ice
+    skin = mix(skin, vec3(.33, .36, .35), gScare * .85);
+    vec3 weave = vec3(noise(q * 420.), noise(q.zxy * 420.), noise(q.yzx * 420.)) - .5;
+    vec3 fold = vec3(noise(q * vec3(16, 7, 16)), 0., noise(q * vec3(16, 7, 16) + 9.)) - vec3(.5, 0, .5);
+    if (mat < 1.5) { // skin
+      alb = skin * (.82 + .3 * fbm(q * 38.)); spec = .3; gloss = 28.;
+      bool blank = gClue == 4 && gScare < .01;
+      if (!blank && h.z > .03 && length(h) < .2) {
+        float ax = abs(h.x);
+        float mw = gClue == 20 && gScare < .01 ? .2 : 1.; // a pret's mouth is no bigger than the eye of a needle
+        float lip = smoothstep(.0088, .006, abs(h.y + .0602 - 6. * ax * ax) + .1 * ax) * smoothstep(.026 * mw, .02 * mw, ax);
+        alb = mix(alb, skin * vec3(.72, .34, .34), lip * .8);
+        alb *= 1. - .6 * smoothstep(.0016, .0005, abs(h.y + .0598 - 6. * ax * ax)) * smoothstep(.026 * mw, .022 * mw, ax);
+        float brow = smoothstep(.0055, .002, abs(h.y - .0335 + .22 * abs(ax - .034))) * smoothstep(.052, .044, ax) * smoothstep(.011, .017, ax);
+        alb = mix(alb, vec3(.02, .014, .01), brow * .8);
+        alb *= 1. - .4 * smoothstep(.024, .013, length(vec2(ax - .031, h.y - .004)));
+        if (gClue == 10) glow = vec3(.5, .03, .01) * gAct * smoothstep(.03, .004, length(vec2(ax - .031, h.y - .008))); // red eyes in the dark
+        if (gClue == 2 && gScare < .01) alb = mix(alb, vec3(.1, .008, .01), smoothstep(.004, .0015, abs(h.y + .059 - (ax - .02) * .7)) * step(.019, ax) * step(ax, .052));
+        if (gScare > .1) alb *= 1. - gScare * max(smoothstep(.034, .018, length(vec2(ax - .031, h.y - .01))), smoothstep(1.2, .8, length(vec2(h.x / .034, (h.y + .085) / .05))));
+      }
+      if (gClue == 18) { float k = smoothstep(.11, .03, length(h - vec3(0, -.11, .035))) * (uHard == 1 ? .5 : 1.); // a glow inside her throat
+        alb = mix(alb, vec3(.9, .2, .06), k * .7); glow = vec3(1., .22, .05) * .5 * k * (.7 + .3 * sin(uTime * (3. + 6. * gAct))); }
+      if (gClue == 24 || gDecoy == 24) { vec3 b = q - vec3(.06, 1.16, .17); if (length(b) < .06) {
+        float k = smoothstep(.015, .009, length(vec2(abs(b.x) - .019, b.y - .006))) * step(0., b.z);
+        if (gClue == 24) { alb = mix(alb * vec3(.5, .58, .52), vec3(.6, .05, .02), k); glow = vec3(1.2, .12, .03) * k * (.15 + .85 * gAct); } // not a baby's eyes
+        else alb = mix(alb, vec3(.02), k); } }
+      n = normalize(n + .1 * (vec3(noise(q * 300.), noise(q * 300. + 5.), noise(q * 300. + 11.)) - .5));
+    } else if (mat < 2.5) { alb = vec3(.012, .009, .008); spec = .5; gloss = 24.; n = normalize(n + 1.3 * vec3(noise(vec3(q.xz * 420., q.y * 5.)) - .5, 0., noise(vec3(q.zx * 420., q.y * 5.)) - .5));
+      if (gClue == 15) alb = mix(alb, vec3(.42, .48, .55), smoothstep(.5, .7, noise(q * 55.)) * (uHard == 1 ? .45 : .85)); } // frost in her hair
+    else if (mat < 3.5) { // upper clothing
+      vec3 c5 = .5 + .5 * cos(6.283 * (gSeed * 3.1 + vec3(0, .33, .67)));
+      alb = gOutfit == 0 ? vec3(.5, .48, .43) : gOutfit == 1 ? vec3(.05, .06, .085) : gOutfit == 2 ? vec3(.27, .18, .1)
+          : gOutfit == 4 ? vec3(.36, .41, .48) : gOutfit == 6 ? c5 * .2 + .04 : gOutfit == 7 ? vec3(.5, .52, .53) : gOutfit == 8 ? c5 * .22 + .05 : gOutfit == 9 ? vec3(.03, .04, .075) : gOutfit == 5 ? mix(vec3(.05), c5 * .16, .35) : gClue == 17 || gDecoy == 17 ? vec3(.05, .2, .08) : vec3(.33, .12, .14); // Nang Tani wears green
+      if (gOutfit == 3) {
+        if (q.y > 1.27) alb = skin;
+        if (abs(q.y - 1.2 - q.x * .75) < .055) { alb = vec3(.4, .24, .05) * (.7 + .6 * step(.5, fract(q.x * 60.))); spec = .4; }
+      }
+      if (gOutfit == 2) {
+        if (abs(q.y - 1.03) < .02) alb *= .45;
+        if (q.z > 0.) alb *= .55 + .45 * smoothstep(.0, .008, abs(q.x - .012));
+        if (q.z > 0. && length(vec2(abs(q.x - .012) - .05, mod(q.y, .16) - .08)) < .009) { alb = vec3(.02); spec = .6; }
+      }
+      if (gOutfit == 1 && q.z > 0. && abs(abs(q.x) * .5 + q.y - 1.12) < .004 && q.y > .98 && q.y < 1.08) alb *= .3;
+      if (gOutfit == 5 && q.z > 0.) alb *= .6 + .4 * smoothstep(.0, .006, abs(q.x));
+      if (gOutfit == 4) alb *= .85 + .2 * smoothstep(.45, .55, noise(vec3(q.xy * 90., 1.)));
+      if (gOutfit == 6) { alb *= .85 + .4 * smoothstep(.6, .72, noise(q * 90.)); if (abs(q.y - .52) < .007) alb *= .4; }
+      if (gOutfit == 7) { if (abs(q.y - 1.) < .014) alb *= .55; if (q.z > 0. && abs(q.x) < .004) alb *= .5; }
+      if (gOutfit == 8) { // kimono: a wide sash, and one side folded over the other
+        if (abs(q.y - 1.03) < .075 && abs(q.x) < .16) alb = c5.zxy * .12 + .02;
+        else if (q.z > 0. && q.y > 1.1 && abs(q.x + (q.y - 1.22) * .6) < .009) alb *= .35;
+      }
+      if (gOutfit == 9 && q.z > 0.) { // sailor collar and ribbon
+        if (q.y > 1.19 && abs(abs(q.x) - (q.y - 1.19) * .7) < .014) alb = vec3(.4);
+        if (length(vec2(q.x, q.y - 1.17)) < .028) alb = vec3(.3, .02, .03);
+      }
+      if (gClue == 9 && length((q - vec3(0, 1.13, -.11)) / (uHard == 1 ? vec3(.05, .075, .08) : vec3(.075, .105, .09))) < 1.) alb = vec3(.006, .002, .002);
+      if ((gOutfit == 0 || gOutfit == 4) && q.z > 0. && length(vec2(q.x, (q.y - 1.36) * .8)) < .088) { alb = skin; spec = .3; }
+      alb *= 1. - .35 * smoothstep(.55, .2, q.y) * fbm(q * 9.);
+      if (gClue == 18 && gAct < .05) glow = vec3(1., .22, .05) * (uHard == 1 ? .07 : .16) * smoothstep(.17, .03, length(q - vec3(0, 1.39, .07))); // and it lights her collar
+      n = normalize(n + .55 * fold + .1 * weave); spec = .07; gloss = 10.;
+    } else if (mat < 4.5) {
+      alb = gOutfit == 3 ? vec3(.02, .1, .06) : gOutfit == 2 ? vec3(.018, .018, .022) : vec3(.035, .05, .1);
+      if (gOutfit == 3 && (abs(q.y - .27) < .025 || noise(vec3(q.xy * 40., 2.)) > .78)) alb = vec3(.3, .19, .04);
+      n = normalize(n + .5 * fold + .1 * weave); spec = .06;
+    } else if (mat < 5.5) { alb = vec3(.02, .017, .015); spec = .6; gloss = 40.; }
+    else if (mat < 6.5) { alb = vec3(.32, .34, .36); spec = 2.2; gloss = 60.; }
+    else if (mat < 7.5) { alb = vec3(.48, .44, .35) * (.65 + .5 * fbm(q * 11.)); n = normalize(n + .55 * fold + .12 * weave); spec = .05; }
+    else if (mat < 8.5) { alb = vec3(.2, .12, .055) * (.6 + .8 * step(.5, fract((q.x + q.y + q.z) * 70.))); }
+    else if (mat < 9.5) { float r = 1.; vec3 a = abs(q); alb = mix(vec3(.75, .73, .66), vec3(.7, .42, .03), smoothstep(.024, .019, q.y) * step(0., q.y)); spec = .2; }
+    else if (mat < 10.5) { alb = vec3(.13, .19, .06) * (.55 + .45 * fbm(q * vec3(40, 3, 40))) * (1. - .5 * smoothstep(.02, 0., abs(fract(q.y * 3.2) - .5))); spec = .5; gloss = 30.; }
+    else if (mat < 11.5) {
+      alb = vec3(.3, .028, .035) * (.6 + .5 * fbm(q * 30.)); n = normalize(n + .5 * weave); spec = .04;
+      if (gClue == 16 || gDecoy == 16) { // oiled paper over bamboo ribs
+        alb = vec3(.34, .075, .03) * (.5 + .7 * fbm(q * 7.)) * (.55 + .45 * smoothstep(.0, .2, abs(fract(atan(q.x, q.z) * 2.228) - .5))); spec = .25;
+        if (gClue == 16 && q.z > 0.) { // one eye, opening
+          float lid = mix(uHard == 1 ? .03 : .22, 1., max(gAct, gScare)), ir = length(vec2(q.x, q.y - 1.5)), r = length(vec2(q.x, q.y - 1.5) / vec2(.085, .075 * lid));
+          alb = mix(alb, vec3(.01), smoothstep(1.4, 1.15, r));
+          alb = mix(alb, mix(vec3(.01), mix(vec3(.45, .28, .02), vec3(.5, .47, .4), smoothstep(.038, .044, ir)), smoothstep(.016, .02, ir)), smoothstep(1., .9, r));
+          if (abs(q.y - 1.27 + 1.5 * q.x * q.x) < .007 && abs(q.x) < .11) alb = vec3(.01);
+        }
+      }
+    }
+    else if (mat < 12.5) {
+      vec3 g = vec3(abs(h.x) - .0305, h.y - (gDecoy == 4 ? .003 : .008), h.z); float r = length(g.xy);
+      alb = mix(vec3(.02, .012, .008), mix(vec3(.09, .04, .02), vec3(.42, .37, .34), smoothstep(.0070, .0080, r)), smoothstep(.0029, .0038, r)); spec = 2.5; gloss = 180.;
+      if (gClue == 5) alb = mix(alb, vec3(.6, .02, .015), smoothstep(.0085, .0072, r));
+      if (gClue == 10) { float k = smoothstep(.0085, .0072, r); alb = mix(alb, vec3(.5, .03, .02), k); glow = vec3(1.3, .08, .03) * gAct * k; } // its eyes light up
+    } else if (mat < 13.5) { alb = vec3(.4, .46, .5) * (.75 + .25 * step(.12, fract(h.y * 65.))); n = normalize(n + .25 * weave); spec = .03; }
+    else if (mat < 14.5) { alb = .05 * (.5 + .5 * cos(6.283 * (gSeed * 5.7 + vec3(.1, .4, .6)))) + .025; n = normalize(n + .3 * weave); }
+    else if (mat < 15.5) { alb = vec3(.45, .43, .4) * (.7 + .4 * fbm(q * 30.)); n = normalize(n + .3 * weave); }
+    else if (mat < 16.5) { alb = vec3(.22, .012, .012); spec = .7; gloss = 60.;
+      if (gClue == 18 || gDecoy == 18) glow = vec3(1., .22, .05) * (gDecoy == 18 ? .25 : .3 + .5 * gAct) * (uHard == 1 ? .6 : 1.);
+      if (gClue == 22 || gDecoy == 22) glow = vec3(1., .3, .05) * (.6 + .4 * sin(uTime * 1.7 + gSeed * 9.)) * (gClue == 22 ? 1.2 + gAct : .4); } // an ember
+    else if (mat < 17.5) {
+      alb = vec3(.16, .07, .025) * (.5 + fbm(q * 40.));
+      if (gClue == 19 || gDecoy == 19 || gDecoy == 20) alb = vec3(.32, .22, .09) * (.55 + .45 * step(.5, fract(q.y * 45.))) * (.7 + .3 * step(.5, fract((q.x + q.z) * 45.))); // woven
+      if (gClue == 12 && h.z > 0.) { // a face painted on the shell
+        float ax = abs(h.x), eye = length(vec2(ax - .036, h.y - .012));
+        alb = mix(alb, vec3(.55, .52, .45), max(smoothstep(.021, .017, eye), smoothstep(.007, .004, abs(h.y + .045)) * step(ax, .04)));
+        alb = mix(alb, vec3(.01), smoothstep(.009, .006, eye));
+      }
+    }
+    else if (mat < 18.5) { alb = vec3(.045, .02, .025); spec = .6; gloss = 40.; }
+    else { alb = skin * .8; spec = .2; n = normalize(n + .3 * weave); }
+    return;
+  }
+  if (mat < 20.5) {
+    if (e < 0.) { // wet asphalt
+      float g = noise(w * 90.), pud = smoothstep(.52, .68, fbm(vec3(w.xz * .55, 1.)));
+      alb = vec3(.028, .029, .032) * (.5 + g);
+      float ln = max(smoothstep(.07, .05, abs(w.x - 1.6)) * step(.45, fract(w.z / 6.)), smoothstep(.06, .045, abs(w.x + 1.45)));
+      alb = mix(alb, vec3(.42, .41, .37), ln * smoothstep(.25, .55, noise(w * 14.)));
+      n = normalize(n + (1. - pud * .92) * .5 * vec3(g - .5, 0, noise(w * 90. + 7.) - .5)); spec = .7 + pud * 2.5; gloss = 18. + pud * 110.;
+    } else if (uPlace == 3 && e > 1.72) { alb = vec3(.004, .009, .01); n = normalize(n + .16 * vec3(noise(vec3(w.xz * 5., uTime)) - .5, 0, noise(vec3(w.xz * 5., uTime + 4.)) - .5)); spec = 3.; gloss = 90.; }
+    else {
+      float g = fbm(w * 9.);
+      alb = uPlace == 2 ? vec3(.07, .068, .065) * (.6 + .6 * g) * (.6 + .4 * step(.03, abs(fract(w.z * 1.6) - .5) * 2. - .02)) : mix(vec3(.05, .035, .02), vec3(.025, .04, .013), smoothstep(.4, .6, g)) * (.6 + g);
+      if (e < .16) alb = vec3(.13, .125, .115) * (.6 + .5 * g);
+      n = normalize(n + .55 * vec3(noise(w * 45.) - .5, 0, noise(w * 45. + 5.) - .5)); spec = .25; gloss = 14.;
+    }
+  } else if (mat < 22.5) { alb = vec3(.05, .055, .06) * (.8 + .4 * fbm(p * 6.)); spec = .25; gloss = 24.; }
+  else if (mat < 23.5) {
+    alb = vec3(.012); spec = .3; gloss = 18.; n = normalize(n + .15 * (vec3(noise(p * 220.), noise(p * 220. + 3.), noise(p * 220. + 6.)) - .5));
+    if (n.z < -.5 && p.z < 1. && p.z > .8) { // instruments
+      for (int i = 0; i < 2; i++) {
+        vec2 g = vec2(p.x - .55 + (i == 0 ? .085 : -.085), p.y - 1.165); float r = length(g), a = atan(g.x, g.y);
+        if (r < .055) {
+          glow += vec3(1., .55, .18) * .35 * step(.042, r) * step(.6, fract(a * 4.2)) * step(abs(a), 2.4);
+          float an = -2.1 + (i == 0 ? uSpeed / 16. * 3. : 1.2 + uSpeed * .06);
+          glow += vec3(1., .16, .05) * .7 * smoothstep(.003, .001, abs(dot(g, vec2(cos(an), -sin(an))))) * step(0., dot(g, vec2(sin(an), cos(an)))) * step(r, .042);
+        }
+      }
+    }
+    if (length(vec3(p.x + .1 , p.y - 1.05, 0.)) < .012) glow += vec3(.1, 1., .3) * .5;
+  }
+  else if (mat < 24.5) { alb = vec3(.36, .2, .02); spec = .7; gloss = 50.; }
+  else if (mat < 25.5) { alb = vec3(.014); spec = .45; gloss = 30.; }
+  else if (mat < 26.5) { alb = p.z > .64 ? vec3(.02, .017, .014) : vec3(.022, .028, .045); spec = .25; n = normalize(n + .4 * (vec3(noise(p * 60.), noise(p * 60. + 3.), 0.) - .5)); }
+  else if (mat < 27.5) { alb = vec3(.085, .07, .055) * (.4 + fbm(w * vec3(12, 2.5, 12))); n = normalize(n + .5 * vec3(noise(w * vec3(30, 5, 30)) - .5, 0, noise(w * vec3(30, 5, 30) + 5.) - .5)); }
+  else if (mat < 28.5) { vec2 g = vec2(p.z - uPax.z - .72, p.y - 2.15); alb = abs(g.y) > .1 ? vec3(.3) : vec3(.02, .07, .2); spec = .8; }
+  else if (mat < 29.5) { alb = mix(vec3(.02, .05, .012), vec3(.045, .06, .015), noise(w * 3.)) * (.6 + .6 * noise(w * vec3(40, 40, 6))); spec = .5; gloss = 26.;
+    if (uPlace == 9) { float k = hash(floor(w * 4.)); // fireflies in the mango trees
+      if (k > .96) glow = vec3(.35, .8, .12) * .6 * smoothstep(.35, .05, length(fract(w * 4.) - .5)) * (.5 + .5 * sin(uTime * 2.5 + k * 400.)); } }
+  else if (mat > 31.5) { alb = vec3(.3, .035, .015) * (.5 + .7 * fbm(w * vec3(5, 1.5, 5))); spec = .35; gloss = 30.; } // vermilion torii
+  else if (mat > 30.5) { // rear-view mirror: the seats behind you, and sometimes someone in them
+    alb = vec3(.02); spec = 1.2; gloss = 80.;
+    if (n.z < -.5) {
+      vec2 g = vec2((p.x - .45) / .2, (p.y - 2.2) / .065), s = vec2((g.x - .36) * 3.08, g.y + .15) * .72;
+      float win = smoothstep(.8, .65, abs(g.x)) * smoothstep(-.05, .2, g.y) * smoothstep(.95, .8, g.y), her = uMirror * smoothstep(1.05, .9, abs(g.y));
+      vec3 m = vec3(.006, .008, .012) + vec3(.02, .028, .045) * win * (.6 + .4 * noise(vec3(g * 3., uTime * .3)));
+      m = mix(m, vec3(.045, .05, .058), her * smoothstep(.62, .52, abs(s.x)) * smoothstep(-.12, -.2, s.y));
+      m = mix(m, vec3(.002), her * smoothstep(.56, .48, length(vec2(s.x, (s.y - .12) * .62))));
+      m = mix(m, vec3(.07, .072, .07), her * smoothstep(.27, .21, length(vec2(s.x * 1.2, s.y - .2))));
+      m = mix(m, vec3(.002), smoothstep(.0, -.1, g.y + .5 - .16 * abs(sin(g.x * 6.5 + .8))));
+      alb = m * 2.5; glow = m;
+    }
+  }
+  else {
+    vec2 c = floor(vec2(w.z / 1.5, w.y / 1.45)), f = fract(vec2(w.z / 1.5, w.y / 1.45));
+    alb = vec3(.09, .08, .075) * (.5 + .7 * fbm(w * vec3(3, 1.2, 3))) * (uPlace == 2 ? .8 + .2 * step(.08, fract(w.y * 6.)) : .7 + .3 * step(.1, fract(w.y * 5.)));
+    if ((uPlace == 7 && abs(w.y - 1.07) < .09) || (uPlace == 8 && abs(w.y - 1.48) < .1 && e < 3.)) glow = vec3(1., .5, .16) * .04; // a stone lantern or a spirit house, lit
+    if (uPlace < 8 && f.x > .22 && f.x < .78 && f.y > .25 && f.y < .85 && c.y >= 1. - step(3.5, abs(float(uPlace) - 6.5))) {
+      alb = vec3(.01); spec = 1.; gloss = 80.;
+      if (hash(vec3(c, 3.)) > .8) glow = vec3(1., .62, .25) * .08 * (.5 + .5 * noise(vec3(w.zy * 3., 1.))) * step(.04, abs(f.x - .5));
+    }
+  }
+}
+
+vec3 sky(vec3 rd){
+  vec3 t = uPlace == 2 ? vec3(.03, .024, .03) : uPlace == 3 ? vec3(.028, .024, .022) : vec3(.013, .018, .028);
+  float c = fbm(vec3(rd.xz / max(rd.y + .12, .05) * .7, uTime * .02));
+  return t * (.35 + c) * smoothstep(-.1, .35, rd.y + .15);
+}
+vec3 drops(vec2 u, float s){ // refraction offset, coverage
+  vec3 o = vec3(0);
+  for (int k = 0; k < 2; k++) {
+    vec2 g = u * s * (k == 0 ? 1. : 2.3); vec2 i = floor(g); float r1 = hash(vec3(i, float(k))), r2 = hash(vec3(i, 9. + float(k)));
+    float life = fract(uTime * (.05 + .1 * r1) + r2);
+    vec2 f = fract(g) - .5 - (vec2(r1, r2) - .5) * .55 + vec2(0, .12 * life); f.y *= .8;
+    float R = (.12 + .2 * r1) * step(.35, r2) * (1. - life * .5), m = smoothstep(R, R * .55, length(f));
+    o += vec3(f * m, m * .6);
+  }
+  return o;
+}
+
+void main(){
+  who(0);
+  vec2 uv = (2. * gl_FragCoord.xy - uRes) / uRes.y;
+  float th = uLook * 1.5708, pt = mix(-.07, -.27, uLook), fov = mix(.6, .46, uLook);
+  vec3 f = vec3(-sin(th) * cos(pt), sin(pt), cos(th) * cos(pt)), r = vec3(cos(th), 0, sin(th)), u = cross(f, r);
+  vec3 ro = CAM + vec3(0, .006 * sin(uTravel * 1.7) + .003 * sin(uTravel * 4.1), 0) * min(uSpeed / 8., 1.);
+  vec3 rd = normalize(f + fov * (uv.x * r + uv.y * u));
+  vec2 tq = uTorch + .012 * vec2(sin(uTime * 1.3), sin(uTime * 1.9 + 1.)); // hand tremor
+  vec3 td = normalize(f + fov * (tq.x * r + tq.y * u)), tp = CAM + mix(mix(vec3(0., -.06, .08), vec3(-.1, -.28, .34), uLook), vec3(-.16, -.42, .1), uVar.z);
+  vec3 aim = ro + td * mix(2.7, .55, uVar.z); td = normalize(aim - tp);
+
+  // rain on the glass bends the view until the door is open
+  float glass = 0., wet = 0., frost = 0.;
+  bool smoky = uWho.x == 22 || (uWhoB.x == 22 && uPaxB.z < 60.); // a kapre's cigar smoke does the same
+  float cold = uWho.x == 15 || uWho.x == 22 ? uVar.y : (uWhoB.x == 15 || uWhoB.x == 22) && uPaxB.z < 60. ? uVarB.y : 0.; // a yuki-onna's cold creeps over the door glass
+  if (rd.x < -.1) {
+    vec3 g = ro + rd * ((-1.31 - ro.x) / rd.x); vec2 l = vec2(g.z + 1.16 * uDoor, g.y - 1.295);
+    float dl = box2(l, vec2(.49, .84), .05);
+    if (dl < 0. || box2(vec2(g.z + 1.95, g.y - 1.6), vec2(1.1, .5), .08) < 0.) {
+      vec3 o = drops(l + 5., 17.); rd = normalize(rd + (o.x * r + o.y * u) * .5); glass = 1.; wet = o.z;
+      if (dl < 0. && cold > 0.) frost = smoothstep(.06, -.06, -dl - cold * .44 + (fbm(vec3(l * (smoky ? 3.5 : 8.), smoky ? uTime * .3 : 3.)) - .5) * (smoky ? .6 : .3)) * smoothstep(0., .08, cold);
+    }
+  }
+  if (rd.z > .1 && glass < .5) {
+    vec3 g = ro + rd * ((1.28 - ro.z) / rd.z);
+    if (box2(vec2(g.x, g.y - 1.75), vec2(1.13, .58), .1) < 0.) { vec3 o = drops(g.xy + 3., 24.); rd = normalize(rd + (o.x * r + o.y * u) * .35); glass = 1.; wet = o.z; }
+  }
+
+  float t = .05, mat = -1.;
+  for (int i = 0; i < 110; i++) {
+    vec2 h = map(ro + rd * t);
+    if (h.x < .0006 * (1. + t)) { mat = h.y; break; }
+    t += h.x * .92; if (t > 42.) break;
+  }
+  vec3 torchCol = vec3(1., .86, .66), headCol = vec3(1., .93, .78);
+  vec3 rim = uPlace == 1 ? vec3(1., .5, .16) : uPlace == 2 ? vec3(.35, .7, 1.) : uPlace == 3 ? vec3(1., .62, .3) : vec3(.42, .55, .85);
+  vec3 col = sky(rd);
+  int slot = 0; if (mat > 100.) { mat -= 100.; slot = 1; }
+  if (mat > 0.) {
+    vec3 p = ro + rd * t, n = normal(p, .0007 * (1. + t)), alb, glow; float gloss, spec;
+    who(slot); surface(mat, p, n, alb, gloss, spec, glow);
+    bool person = mat < 20., inside = mat > 21. && mat < 26.5;
+    float ao = clamp(map(p + n * .05).x / .05, 0., 1.) * .6 + .4;
+    vec3 lit = vec3(0), hl = vec3(0);
+    float dimmed = mat > 5.5 && mat < 9.5 ? .3 : 1.; // clues must not glow outside the beam
+    // torch
+    vec3 L = tp - p; float D = length(L); L /= D;
+    float ang = length(cross(td, -L)) / max(dot(td, -L), .01);
+    float beam = smoothstep(uTorchR, uTorchR * .3, ang) * (.85 + .15 * cos(ang / uTorchR * 9.)) + .012 * smoothstep(uTorchR * 3.5, uTorchR, ang);
+    if (beam > .001 && uTorchI > .01) {
+      float nl = dot(n, L), dif = mat < 1.5 ? max(nl * .8 + .2, 0.) : max(nl, 0.);
+      float I = uTorchI * beam * 5.6 / (1. + D * D * .55) * (D > .3 ? shadow(p + n * .004, L, D - .1) : 1.);
+      lit += torchCol * I * (mat < 1.5 ? mix(vec3(dif), vec3(dif, dif * dif, dif * dif), .2) : vec3(dif));
+      hl += torchCol * I * spec * pow(max(dot(n, normalize(L - rd)), 0.), gloss);
+    }
+    // headlights
+    vec3 H = vec3(clamp(p.x, -.8, .8), .75, 1.5) - p; D = length(H); H /= D;
+    float hb = smoothstep(.72, .985, dot(-H, normalize(vec3(0, -.035, 1.)))) * 34. / (4. + D * D) * step(1.5, p.z);
+    lit += headCol * hb * max(dot(n, H) * .85 + .15, 0.); hl += headCol * hb * spec * pow(max(dot(n, normalize(H - rd)), 0.), gloss) * .6;
+    // weak light from behind, so passengers read as shapes in the dark
+    vec3 B = normalize(vec3(-.75, .55, .5));
+    lit += rim * (inside ? .012 : .05) * dimmed * max(dot(n, B), 0.) * ao; hl += rim * .05 * spec * pow(max(dot(n, normalize(B - rd)), 0.), gloss * .5);
+    lit += vec3(.5, .62, .9) * (inside ? .06 : .009) * dimmed * ao * (.6 + .4 * n.y);
+    if (inside) lit += vec3(1., .5, .15) * .06 / (.1 + dot(p - vec3(.55, 1.25, .8), p - vec3(.55, 1.25, .8)));
+    who(slot);
+    if (person && gDecoy == 4 && gClue != 2 && uHard == 0) { // phone glow
+      vec3 P = gPos + vec3(.225, 1.2, .06) - p; float d2 = dot(P, P); lit += vec3(.45, .65, 1.) * .012 / (d2 + .01) * max(dot(n, normalize(P)), 0.);
+    }
+    bool ahead = slot == 1 && uTurnB > .5; // someone in the road shows up in the headlights from a long way off
+    if (ahead) lit += headCol * .16 * max(.2 - n.z * .8, 0.);
+    if (!person && !inside) hl += sky(reflect(rd, n)) * spec * .25;
+    col = alb * lit + hl * .22 + glow;
+    if (person) col = mix(vec3(.004, .005, .007), col, slot == 0 ? uVar.w : uVarB.w);
+    float fog = (1. - exp(-max(t - 3., 0.) * .055)) * (ahead ? .45 : 1.);
+    col = mix(col, sky(vec3(rd.x, .15, rd.z)) * 1.1, fog);
+  }
+  bool outside = t > 2. && (glass > .5 || uDoor > .02 || rd.z > .3);
+  float road = pow(max(rd.z, 0.), 9.), tb = smoothstep(uTorchR * 1.1, 0., length(cross(td, rd)) / max(dot(td, rd), .01)) * uTorchI;
+  if (outside) {
+    col += headCol * road * .022 * smoothstep(1.5, 14., min(t, 42.));                 // mist in the headlights
+    col += torchCol * tb * .012;
+    float s = 0.;
+    for (int k = 0; k < 3; k++) { float K = float(k); vec2 g = vec2(uv.x + uv.y * (.06 + road * uv.x * .6) + K * .37, uv.y) * (1. + K * .7);
+      float c = floor(g.x * 46.), h = hash1(c + K * 31.), y = fract(g.y * .55 + uTime * (2.2 + h) + h * 9.);
+      s += smoothstep(.0, .015, y) * smoothstep(.11, .015, y) * step(.6, hash1(c + 5.)) * smoothstep(.5, .1, abs(fract(g.x * 46.) - .5)); }
+    col += s * (headCol * road * .034 + torchCol * tb * .06 + vec3(.0015));
+  }
+  if (glass > .5) { col = col * (1. - wet * .25) + vec3(.0025, .003, .0035) + torchCol * tb * (.006 + .02 * wet) + headCol * road * wet * .012; }
+
+  col = mix(col, (smoky ? vec3(.55, .5, .44) : vec3(.5, .62, .75)) * (.012 + tb * .16), frost * (smoky ? .88 : .93));
+
+  col *= 1.55;
+  col = col * (2.51 * col + .03) / (col * (2.43 * col + .59) + .14);
+  col = pow(clamp(col, 0., 1.), vec3(1. / 2.2));
+  col *= 1. - .28 * dot(uv * vec2(uRes.y / max(uRes.x, uRes.y), 1.), uv * vec2(uRes.y / max(uRes.x, uRes.y), 1.)) * .8;
+  col += (hash(vec3(gl_FragCoord.xy, fract(uTime) * 61.)) - .5) * .032;
+  frag = vec4(col, 1.);
+}</script>
+
+<script>
+/* logic:start (test.mjs runs this block on its own, so keep the DOM out of it) */
+// One entry per kind of ghost; its index is its clue number in the shader. `wear` is the outfit it and its lookalike turn up in.
+const GHOSTS = [
+  { short: 'Pontianak', ghost: 'a pontianak', wear: 0, tell: 'white flowers at her feet',
+    radio: 'White frangipani on the ground means keep that door shut. If the crying fades as you pull in, she is close.',
+    clue: 'White frangipani flowers lay at her feet.',
+    legend: 'A vengeful spirit from Malay and Indonesian folklore. People say the scent of frangipani means she is close.' },
+  { short: 'Pocong', ghost: 'a pocong', wear: 1, tell: 'feet tied together',
+    radio: 'Tied feet mean a burial shroud, not a blanket. If your torch cuts out, check where it is standing.',
+    clue: 'The feet were tied together under the hoodie.',
+    legend: 'An Indonesian ghost still wrapped in its burial shroud. The ties were never undone, so it is said to hop.' },
+  { short: 'Slit-mouthed woman', ghost: 'the slit-mouthed woman', wear: 2, tell: 'scissors behind her back',
+    radio: 'A face mask is fine. Scissors behind her back are not. Watch the mask when your torch moves away.',
+    clue: 'She was hiding scissors behind her back.',
+    legend: 'Kuchisake-onna hides her mouth behind a mask. Rumours about her swept across Japan in 1979.' },
+  { short: 'Mae Nak', ghost: 'Mae Nak', wear: 3, tell: 'one arm far too long', also: 'The door opens by itself? Press Close door.',
+    radio: 'No human hand hangs below the knee, or reaches for your door. If it opens by itself, shut it.',
+    clue: 'Her arm was far too long.',
+    legend: 'In the Thai story, she stretched her arm through the floor to pick up a fallen lime. That is how her husband knew.' },
+  { short: 'White Lady', ghost: 'the White Lady', wear: 4, tell: 'no face under her hair', also: 'A face in your mirror? Hold your torch on it until it goes.',
+    radio: 'No face under the hair, no ride. Then check your mirror.',
+    clue: 'There was no face under her hair.',
+    legend: 'Drivers in the Philippines tell of a faceless woman in white who appears to people driving alone at night.' },
+  { short: 'Toyol', ghost: 'a toyol', wear: 5, tell: 'a child with grey-green skin and red eyes', also: 'Coins vanishing from your fare box? Decide fast.',
+    radio: 'A child out at this hour is odd. Grey-green skin and red eyes mean it is no child. If your coins start to vanish, go.',
+    clue: 'Its skin was grey-green and its eyes were red.',
+    legend: 'In Malay folklore a toyol is a child spirit that steals money for its owner. People hide their cash under a mirror to keep it away.' },
+  { short: 'Hantu galah', ghost: 'a hantu galah', wear: 5, tell: 'legs as long and thin as poles',
+    radio: 'Tall is fine. Legs like bamboo poles are not. It keeps growing while you wait.',
+    clue: 'Its legs were as thin as poles, and far too long.',
+    legend: 'Hantu galah is the pole ghost of Malay folklore, with limbs as long and thin as bamboo. Its legs are easily mistaken for tree trunks.' },
+  { short: 'Penanggalan', ghost: 'a penanggalan', wear: 6, tell: 'a gap between her head and her collar',
+    radio: 'Look at her neck. A scarf is fine. A gap is not. Watch whether her head starts to drift.',
+    clue: 'Her head was not resting on her shoulders.',
+    legend: 'In Malay folklore the penanggalan passes for an ordinary woman. At night her head leaves her body to hunt. She is said to smell of vinegar.' },
+  { short: 'Langsuir', ghost: 'a langsuir', wear: 6, tell: 'fingernails as long as knives',
+    radio: 'If you hear an owl as you pull in, check the hands. Nails as long as knives stay off this bus.',
+    clue: 'Her fingernails were as long as knives.',
+    legend: 'The langsuir of Malay folklore is the spirit of a mother who died of grief. Stories give her long nails and say she travels as an owl.' },
+  { short: 'Sundel bolong', ghost: 'a sundel bolong', wear: 0, tell: 'a hollow in her back, under parted hair',
+    radio: 'She waits with her back to the road. A backpack is fine. A hollow under her hair is not. Do not wait for her to look round.',
+    clue: 'There was a hollow in her back, under her hair.',
+    legend: 'In Javanese folklore the sundel bolong is a woman in a white gown whose long black hair hides a hole in her back.' },
+  { short: 'Genderuwo', ghost: 'a genderuwo', wear: 5, tell: 'huge hands, with fur at the wrists',
+    radio: 'Gloves are fine. Fur spilling out of the sleeves is not. It can look like someone you just let on, and its eyes go red in the dark.',
+    clue: 'Thick fur covered its hands and wrists.',
+    legend: 'The genderuwo of Javanese folklore is a huge, hairy spirit with red eyes that lives in big old trees. It is said to take the shape of people you know.' },
+  { short: 'Suster ngesot', ghost: 'the suster ngesot', wear: 7, tell: 'a nurse who cannot stand', also: 'Scraping outside? She is dragging herself to your door.',
+    radio: 'A nurse on her feet is fine, crutch or not. A nurse on the ground is not. If you hear scraping, she is coming closer.',
+    clue: 'She was a nurse who never got to her feet.',
+    legend: 'Suster ngesot, the shuffling nurse, is an Indonesian urban legend about a nurse who drags herself along hospital corridors at night.' },
+  { short: 'Jelangkung', ghost: 'a jelangkung', wear: 5, tell: 'a coconut shell for a head',
+    radio: 'A helmet is fine. A coconut shell with a painted face is not. If the head starts to turn, do not wait for it to come back round.',
+    clue: 'Its head was a painted coconut shell.',
+    legend: 'A jelangkung is a doll used in an Indonesian game for calling spirits, often made with a coconut-shell head. The chant asks the spirit to come uninvited.' },
+  { short: 'Teke-teke', ghost: 'the teke-teke', wear: 9, tell: 'no legs below her skirt', also: 'Tapping outside? She is pulling herself to your door.',
+    radio: 'A skirt down to the ground is fine. A skirt with nothing under it is not. If you hear tapping, she is down on her hands and coming.',
+    clue: 'There was nothing below the hem of her skirt.',
+    legend: 'Teke-teke is a modern Japanese urban legend about a schoolgirl who fell on a railway line. She is named after the sound she makes pulling herself along on her hands.' },
+  { short: 'Rokurokubi', ghost: 'a rokurokubi', wear: 8, tell: 'a neck that is too long',
+    radio: 'A scarf is fine. A neck that long is not. Keep watching it, because at night it stretches.',
+    clue: 'Her neck was far too long.',
+    legend: 'In Japanese folklore a rokurokubi looks like an ordinary woman by day. At night her neck stretches and her head goes wandering.' },
+  { short: 'Yuki-onna', ghost: 'a yuki-onna', wear: 0, tell: 'skin as white as ice', also: 'Frost on the door glass? Decide before it covers your view.',
+    radio: 'A white shawl is fine. Skin as white as ice is not. If frost creeps over the door glass, decide fast.',
+    clue: 'Her skin was as white as ice.',
+    legend: 'Yuki-onna, the snow woman of Japanese folklore, appears on snowy nights dressed in white, with skin as pale and cold as the snow.' },
+  { short: 'Kasa-obake', ghost: 'a kasa-obake', wear: 5, tell: 'one leg under the umbrella',
+    radio: 'Someone under a paper umbrella is fine. Count the legs. One bare leg in a wooden sandal means nobody is under it.',
+    clue: 'There was only one leg under the umbrella.',
+    legend: 'A kasa-obake is an old paper umbrella that has come to life, with one eye, one leg and a long tongue. In the stories it mostly just frightens people.' },
+  { short: 'Nang Tani', ghost: 'Nang Tani', wear: 3, tell: 'feet off the ground',
+    radio: 'Someone standing on a crate is fine. Feet floating above the ground are not. She will drift towards you without taking a step.',
+    clue: 'Her feet never touched the ground.',
+    legend: 'Nang Tani is the Thai spirit of the wild banana tree: a young woman in green whose feet are said to hover just above the ground.' },
+  { short: 'Krasue', ghost: 'a krasue', wear: 6, tell: 'a red glow in her throat',
+    radio: 'A glowing pendant is fine. A glow inside her throat is not. If her head starts to rise, drive.',
+    clue: 'A red glow came from inside her throat.',
+    legend: 'By day a krasue passes for an ordinary woman. At night, in Thai stories, her head floats off on its own with a glow beneath it.' },
+  { short: 'Krahang', ghost: 'a krahang', wear: 5, tell: 'a basket on each arm',
+    radio: 'A man carrying one basket is fine. A basket tied to each arm is not. Those are his wings.',
+    clue: 'He had a winnowing basket tied to each arm.',
+    legend: 'In Thai folklore a krahang is a man who flies at night, using two round rice-winnowing baskets as wings.' },
+  { short: 'Pret', ghost: 'a pret', wear: 5, tell: 'hands like palm leaves', also: 'A thin whistle as you pull in? Check the hands.',
+    radio: 'A palm-leaf fan is fine. Hands as big as palm leaves are not. Listen for a thin whistle as you pull in.',
+    clue: 'Its hands were as big as palm leaves.',
+    legend: 'A pret is a hungry ghost from Thai Buddhist belief: very tall and thin, with huge hands and a mouth as small as the eye of a needle. It is said to whistle.' },
+  { short: 'Tikbalang', ghost: 'a tikbalang', wear: 5, tell: 'hooves instead of feet',
+    radio: 'Heavy boots are fine. Hooves are not. It stamps, and it gets taller while you wait.',
+    clue: 'It had hooves instead of feet.',
+    legend: 'A tikbalang is tall and bony, with the head and hooves of a horse and legs that are far too long. In Philippine stories it leads travellers round in circles.' },
+  { short: 'Kapre', ghost: 'a kapre', wear: 5, tell: 'a giant with a huge cigar', also: 'Smoke on the glass? Decide fast.',
+    radio: 'A man with a cigarette is fine. A giant with a cigar as thick as a broom handle is not. His smoke will cloud your door glass.',
+    clue: 'He was a giant, and his cigar was huge.',
+    legend: 'A kapre is a tall, dark, hairy giant that sits in big old trees such as the balete, smoking a huge cigar. In most stories it only frightens people.' },
+  { short: 'Manananggal', ghost: 'a manananggal', wear: 6, tell: 'a gap at her waist',
+    radio: 'A wide black belt is fine. A gap at her waist, with nothing in it, is not. If wings open behind her, drive.',
+    clue: 'There was a gap where her waist should have been.',
+    legend: 'By day a manananggal passes for an ordinary woman. At night, in Philippine stories, her upper half lifts away and flies off on bat wings.' },
+  { short: 'Tiyanak', ghost: 'a tiyanak', wear: 6, tell: 'a baby with claws',
+    radio: 'A baby in a sling is fine. Look at its hands and eyes. Claws and red eyes mean it is not a baby. You may hear it crying as you pull in.',
+    clue: 'The baby in the sling had claws.',
+    legend: 'In Philippine stories a tiyanak looks like a newborn and cries by the road until someone picks it up. Then it shows its claws.' },
+];
+// A route is a list of stops, each [scenery number, name], and the ghosts that haunt it. Later routes get less time.
+const ROUTES = [
+  { id: 'my', save: 'lastbus-best-my', name: 'Malaysia', ghosts: [0, 5, 6, 7, 8], time: [5.5, 4], torch: [.14, .1],
+    next: 'Indonesia is unlocked.',
+    stops: [[0, 'Banana grove, Perak'], [5, 'Kampung road, Kedah'], [0, 'Banana grove, Pahang'], [5, 'Kampung road, Kelantan'], [0, 'Banana grove, Johor'], [5, 'Kampung road, Melaka']] },
+  { id: 'id', save: 'lastbus-best-id', name: 'Indonesia', needs: 'my', ghosts: [1, 9, 10, 11, 12], time: [5.2, 3.7], torch: [.135, .095],
+    next: 'Japan is unlocked.',
+    stops: [[1, 'Village road, Central Java'], [6, 'Cemetery road, Yogyakarta'], [1, 'Village road, East Java'], [6, 'Cemetery road, Bandung'], [1, 'Village road, Banten'], [6, 'Cemetery road, Jakarta']] },
+  { id: 'jp', save: 'lastbus-best-jp', name: 'Japan', needs: 'id', ghosts: [2, 13, 14, 15, 16], time: [5, 3.5], torch: [.13, .09],
+    next: 'Thailand is unlocked.',
+    stops: [[2, 'Backstreet, Gifu'], [7, 'Shrine road, Nikko'], [2, 'Backstreet, Sapporo'], [7, 'Shrine road, Nara'], [2, 'Backstreet, Osaka'], [7, 'Shrine road, Kyoto']] },
+  { id: 'th', save: 'lastbus-best-th', name: 'Thailand', needs: 'jp', ghosts: [3, 17, 18, 19, 20], time: [4.8, 3.3], torch: [.125, .085],
+    next: 'The Philippines is unlocked.',
+    stops: [[3, 'Canal stop, Bangkok'], [8, 'Temple road, Ayutthaya'], [3, 'Canal stop, Thonburi'], [8, 'Temple road, Sukhothai'], [3, 'Canal stop, Nonthaburi'], [8, 'Temple road, Chiang Mai']] },
+  { id: 'ph', save: 'lastbus-best-ph', name: 'Philippines', needs: 'th', ghosts: [4, 21, 22, 23, 24], time: [4.6, 3.1], torch: [.12, .08],
+    next: 'You have cleared every country.',
+    stops: [[4, 'Balete Drive, Quezon City'], [9, 'Provincial road, Laguna'], [4, 'Old balete, Aurora'], [9, 'Provincial road, Batangas'], [4, 'Old balete, Siquijor'], [9, 'Provincial road, Iloilo']] },
+  { id: 'long', save: 'lastbus-best', name: 'The Long Night', ghosts: [0, 1, 2, 3, 4], time: [5.5, 3], torch: [.14, .09],
+    stops: [0, 1].flatMap(() => [[0, 'Banana grove, Malaysia'], [1, 'Village road, Java'], [2, 'Backstreet, Gifu'], [3, 'Canal stop, Bangkok'], [4, 'Balete Drive, Quezon City']]) },
+];
+const PER_STOP = 2, BOARD_TIME = 1.5;
+const pick = (a, rng) => a[Math.floor(rng() * a.length)];
+function shuffle(a, rng) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// Warned stops: the ghost the radio named (`haunt`), in its own clothes. Hard stops: any of the route's ghosts (`G`),
+// in anyone's clothes, and ghosts carry innocent props too.
+function person(type, hard, haunt, G, rng) {
+  const clue = type !== 'ghost' ? -1 : hard ? pick(G, rng) : haunt;
+  const outfit = type === 'plain' ? 5 : GHOSTS[hard ? pick(G, rng) : haunt].wear;
+  const decoy = type === 'plain' ? -1 : !hard ? (type === 'decoy' ? haunt : -1) : pick(G.filter(g => g !== clue), rng);
+  return { type, clue, outfit, decoy, seed: rng() };
+}
+// The route's ghosts are dealt one to a stop; once they run out, the radio goes dead and the stops are hard. Every stop after
+// the first has one twist (torch dies, two at once, or someone being chased), and a few drives have someone standing in the road.
+function makeRun(route, rng = Math.random) {
+  const G = route.ghosts, n = route.stops.length;
+  const haunts = shuffle([...G], rng); // which ghost is at which stop changes every run
+  const decks = G.map(() => shuffle(['ghost', 'decoy', pick(['ghost', 'decoy', 'plain'], rng), pick(['ghost', 'decoy'], rng)], rng));
+  const run = Array.from({ length: n * PER_STOP }, (_, i) => {
+    const stop = Math.floor(i / PER_STOP), slot = stop % G.length, hard = stop >= G.length, type = decks[slot].pop();
+    return { stop, place: route.stops[stop][0], name: route.stops[stop][1], hard, warn: haunts[slot],
+      ...person(hard && type === 'plain' ? 'decoy' : type, hard, haunts[slot], G, rng) };
+  });
+  const twists = shuffle(Array.from({ length: n - 1 }, (_, i) => ['dark', 'pair', 'chase'][i % 3]), rng);
+  for (let stop = 1; stop < n; stop++) {
+    const two = shuffle(run.slice(stop * PER_STOP, (stop + 1) * PER_STOP), rng), human = two.find(p => p.type !== 'ghost');
+    const twist = twists.pop(), p = twist === 'chase' && human || two[0];
+    p.twist = twist === 'chase' && !human ? 'pair' : twist; // only the living get chased
+    if (p.twist === 'pair') p.other = person(p.type !== 'ghost' && rng() < .5 ? 'ghost' : pick(['decoy', 'plain'], rng), p.hard, p.warn, G, rng);
+    if (p.twist === 'chase') p.other = person('ghost', true, 0, G, rng);
+  }
+  const roads = ['ghost', 'plain', pick(['ghost', 'plain'], rng)].slice(0, Math.round(n * .3));
+  shuffle(Array.from({ length: n - 1 }, (_, i) => i + 1), rng).slice(0, roads.length).forEach((stop, i) => {
+    run[stop * PER_STOP].road = person(roads[i], true, 0, G, rng);
+  });
+  return run;
+}
+const ease = ([from, to], stop, route) => from - (from - to) * stop / (route.stops.length - 1);
+const timeFor = (stop, route) => ease(route.time, stop, route);      // seconds per passenger
+const torchFor = (stop, route) => ease(route.torch, stop, route);    // beam half-width, as a slope
+const points = (timeLeft, streak) => 100 + Math.round(100 * Math.max(0, timeLeft)) + 20 * Math.min(streak, 5);
+const outcome = (type, boarded) => type === 'ghost' ? (boarded ? 'dead' : 'refused') : (boarded ? 'aboard' : 'missed');
+const rank = (cleared, stops) => cleared >= stops ? 'Legend of the Last Bus' : cleared >= stops * .6 ? 'Night Shift Regular'
+  : cleared >= stops * .3 ? 'Nervous Learner' : "Ghost's Favourite Chauffeur";
+/* logic:end */
+
+/* ---------- 3D view: one full-screen shader (#scene) driven by V and S ---------- */
+const $ = id => document.getElementById(id);
+const V = { look: 0, travel: 0, speed: 14, door: 0, pz: 99, walk: 0, scare: 0, fade: 0, mirror: 0 };
+const torch = { x: .5, y: .45 };
+const gl = $('view').getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+let U = null;
+function initView() {
+  if (!gl) return false;
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, '#version 300 es\nvoid main(){ gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }'],
+    [gl.FRAGMENT_SHADER, $('scene').textContent]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+  gl.useProgram(prog); U = {};
+  for (let i = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i--;) { const { name } = gl.getActiveUniform(prog, i); U[name] = gl.getUniformLocation(prog, name); }
+  return true;
+}
+// Sharpness follows the device: fewer pixels when frames run slow, more when there is room.
+let pixels = 260000, ceiling = 800000, slow = 0, frames = 0;
+function tune(ms) {
+  if (ms > 200) return;
+  slow += ms;
+  if (++frames < 40) return;
+  const avg = slow / frames; slow = frames = 0;
+  if (avg > 27) { ceiling = pixels; pixels = Math.max(70000, pixels * .75); } else if (avg < 18) pixels = Math.min(ceiling, pixels * 1.25);
+}
+const smooth = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
+const clamp = v => Math.min(1, Math.max(0, v));
+// Where the camera puts a point in the world, in the torch's own units. Mirrors the camera maths in the shader.
+function screenOf(x, y, z) {
+  const l = smooth(V.look), th = l * Math.PI / 2, pt = -.07 - .2 * l, fov = .6 - .14 * l;
+  const f = [-Math.sin(th) * Math.cos(pt), Math.sin(pt), Math.cos(th) * Math.cos(pt)], r = [Math.cos(th), 0, Math.sin(th)];
+  const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]], d = [x - .55, y - 1.75, z];
+  const dot = v => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+  return [dot(r) / dot(f) / fov, dot(u) / dot(f) / fov];
+}
+function aimAt(x, y, z, reach) {
+  const [sx, sy] = screenOf(x, y, z), c = $('view');
+  return Math.hypot((torch.x * 2 - 1) * c.clientWidth / c.clientHeight - sx, 1 - torch.y * 2 - sy) < reach;
+}
+// The ghost at the door, if there is one: the passenger or their companion.
+const ghostFig = () => S.p.type === 'ghost' ? S.p : S.p.twist === 'pair' && S.p.other.type === 'ghost' ? S.p.other : null;
+// Where a figure stands: someone in the road, something coming up behind, or a passenger (and companion) at the door.
+function spot(f) {
+  if (f.turn) return [f.x, 0, f.z];
+  if (f.chase) return [-7.5 + 5.6 * S.chase, .12 + (f.clue === 1 ? .07 * Math.abs(Math.sin(S.chase * 40)) : 0), V.pz + .36 + f.dz];
+  const bd = smooth(S.board / BOARD_TIME), hop = f !== ghostFig() ? 0 : f.clue === 1 ? .26 * S.hops : [11, 13, 17].includes(f.clue) ? .8 * S.act : 0;
+  return [-2.3 + hop + .95 * bd + .6 * smooth(V.walk * 2) + (S.p.twist === 'chase' ? .5 : 0),
+    .12 + .24 * smooth(bd * 2 - 1) + (S.open ? .02 * Math.abs(Math.sin(S.board * 6)) : 0),
+    V.pz - 1.8 * V.walk + (f.pair ? .33 : S.b && S.b.pair ? -.3 : S.p.twist === 'chase' ? -.22 : 0)];
+}
+const NOBODY = { stop: 0, place: 0, clue: -1, outfit: 5, decoy: -1, seed: 0 };
+function render(time) {
+  if (!U) return;
+  const c = $('view'), w = c.clientWidth, h = c.clientHeight, k = Math.min(devicePixelRatio, Math.sqrt(pixels / (w * h)));
+  const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  gl.viewport(0, 0, W, H);
+  const p = S.scareAs || S.p || NOBODY, b = S.scareAs ? null : S.b, z = V.scare, g = S.run && !S.scareAs ? ghostFig() : null;
+  const act = who => who !== g ? 0 : who.clue === 2 ? S.mask : ![1, 2, 4, 5, 11].includes(who.clue) ? S.act : 0;
+  const [x, y, pz] = S.run ? spot(p) : [0, 0, 99];
+  const f = (n, v) => gl.uniform1f(U[n], v), i = (n, v) => gl.uniform1i(U[n], v);
+  gl.uniform2f(U.uRes, W, H);
+  gl.uniform2f(U.uTorch, z ? 0 : (torch.x * 2 - 1) * w / h, z ? 0 : 1 - torch.y * 2);
+  gl.uniform3f(U.uPax, x + (-.06 - x) * z, y + (.1 - y) * z, pz);
+  gl.uniform4i(U.uWho, p.clue, p.outfit, p.decoy, p.twist === 'chase' && S.phase === 'judge' && !S.open ? 2 : S.board > .15 ? 4 : 0);
+  gl.uniform4f(U.uVar, p.seed, act(p), z, V.fade);
+  if (b) {
+    gl.uniform3f(U.uPaxB, ...spot(b)); gl.uniform4i(U.uWhoB, b.clue, b.outfit, b.decoy, b.pose || (b.pair && S.board > .15 ? 4 : 0));
+    gl.uniform4f(U.uVarB, b.seed, act(b), 0, b.turn ? 1 : V.fade);
+  } else gl.uniform3f(U.uPaxB, 0, 0, 99);
+  // the torch cuts out when something wants it to, and stutters on the second loop
+  const lit = S.off > 0 ? 0 : p.hard && S.phase === 'judge' && Math.sin(time * 3.1) * Math.sin(time * 7.7 + 1) > .62 ? .12 : 1;
+  f('uTime', time % 1000); f('uLook', smooth(V.look)); f('uTravel', V.travel % 3600); f('uSpeed', V.speed); f('uDoor', smooth(V.door));
+  f('uTorchR', z ? .5 : torchFor(p.stop, S.route || ROUTES[0])); f('uTorchI', (z ? .4 : lit) * Math.max(smooth(V.look * 2 - 1), S.phase === 'arrive' && S.stowaway ? 1 : 0));
+  f('uTurnB', b && b.turn ? 1 : 0); f('uGone', b && b.gone || 0); f('uMirror', V.mirror);
+  i('uPlace', p.place); i('uHard', p.hard ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* ---------- Sound, all synthesised ---------- */
+let ac, out, engine, cry, muted = false;
+function startAudio() {
+  if (ac) return ac.resume();
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  ac = new Ctx(); out = ac.createGain(); out.gain.value = muted ? 0 : 1; out.connect(ac.destination);
+  const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+  o.type = 'sawtooth'; o.frequency.value = 46; f.frequency.value = 130; g.gain.value = .12;
+  o.connect(f).connect(g).connect(out); o.start(); engine = o;
+  cry = ac.createGain(); cry.gain.value = 0; cry.osc = ac.createOscillator(); cry.osc.connect(cry).connect(out); cry.osc.start();
+  const b = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = b.getChannelData(0); // rain on the roof
+  for (let i = 0, v = 0; i < d.length; i++) { v = v * .6 + (Math.random() * 2 - 1) * .4; d[i] = v; }
+  const r = ac.createBufferSource(), rf = ac.createBiquadFilter(), rg = ac.createGain();
+  r.buffer = b; r.loop = true; rf.type = 'bandpass'; rf.frequency.value = 1400; rf.Q.value = .4; rg.gain.value = .07;
+  r.connect(rf).connect(rg).connect(out); r.start();
+}
+function tone(freqs, len, type = 'sine', vol = .15, slide = 1) {
+  if (!ac) return;
+  freqs.forEach((hz, i) => {
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + (type === 'sine' ? i * .09 : 0);
+    o.type = type; o.frequency.setValueAtTime(hz, t); o.frequency.exponentialRampToValueAtTime(hz * slide, t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.connect(g).connect(out); o.start(t); o.stop(t + len);
+  });
+}
+function hiss() {
+  if (!ac) return;
+  const b = ac.createBuffer(1, ac.sampleRate * .35, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2 * .18;
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter();
+  f.type = 'highpass'; f.frequency.value = 1800; s.buffer = b; s.connect(f).connect(out); s.start();
+}
+
+/* ---------- Game ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const CRUISE = 14, SLOW = 5.5, BRAKE = 2.2, HOP = 1.3, TURN = .7, LEAVE = 1.7, ROAD = 4.5, MIRROR = 2.6; // m/s, then seconds
+const bests = {}; let done = []; // best score per route, and the routes cleared
+try { for (const r of ROUTES) bests[r.id] = +localStorage.getItem(r.save) || 0; done = JSON.parse(localStorage.getItem('lastbus-cleared')) || []; } catch {}
+let S = { phase: 'title' };
+
+function setPhase(phase, t = 0) { S.phase = phase; S.t = S.total = t; $('app').dataset.phase = phase; }
+function showCard(html, label, action, alt, altAction) {
+  $('card').innerHTML = html + `<button class="btn">${label}</button>` + (alt ? `<button class="btn alt">${alt}</button>` : '');
+  $('panel').hidden = false;
+  const [b, a] = $('card').querySelectorAll('button');
+  b.onclick = action; if (a) a.onclick = altAction;
+  b.focus({ preventScroll: true });
+}
+function hint(text, cls = '') { $('toast').className = cls; $('toast').textContent = text; }
+
+function title() {
+  setPhase('title');
+  showCard(`<h1 class="led">Last Bus</h1>
+    <p>You drive the last bus of the night. <strong>Let the living on. Keep the dead off.</strong></p>
+    <ol><li>${matchMedia('(pointer: coarse)').matches ? 'Drag your finger' : 'Move your mouse'} to aim your torch at whoever is waiting.</li>
+    <li>Look for the one thing that is wrong. The radio tells you what before each stop.</li>
+    <li>Human: press ${key('Open door')}. Ghost: press ${key('Drive off', 1)}.</li></ol>
+    <p>Changed your mind? Press ${key('Close door')} before they step on.</p>
+    <ul><li>One ghost on board ends the run.</li>
+    <li>You have <span class="hearts">♥♥♥</span>. Each human you leave behind costs one.</li>
+    <li>The bar at the top is your time. When it runs out, the bus leaves.</li></ul>`, 'Next: choose a route', map);
+}
+const key = (label, go) => `<b class="key${go ? ' go' : ''}">${label}</b>`;
+const unlockAll = location.search.includes('unlock'); // index.html?unlock opens every route, for trying them out
+function map() {
+  setPhase('title');
+  const named = id => ROUTES.find(r => r.id === id).name;
+  const row = (r, i) => r.needs && !unlockAll && !done.includes(r.needs)
+    ? `<button class="btn route" disabled><span>${r.name}</span><small>Locked. Clear ${named(r.needs)} first</small></button>`
+    : `<button class="btn route" data-r="${i}"><span>${r.name}${done.includes(r.id) ? ' ✓' : ''}</span>
+    <small>${r.stops.length} stops, ${r.ghosts.length} ghosts${bests[r.id] ? `. Best ${bests[r.id]}` : ''}</small></button>`;
+  const rows = ROUTES.map(row), last = rows.pop(); // The Long Night goes at the bottom
+  $('card').innerHTML = `<h3>Choose a route</h3><div class="routes">${rows.join('')}${last}</div>`;
+  $('panel').hidden = false;
+  $('card').querySelectorAll('[data-r]').forEach(b => b.onclick = () => guide(ROUTES[b.dataset.r]));
+  $('card').querySelector('button').focus({ preventScroll: true });
+}
+function guide(r) {
+  const also = r.ghosts.map(g => GHOSTS[g].also).filter(Boolean).concat('Someone in the road? Waving: press Brake. Standing still: press Drive on.');
+  showCard(`<h3>${r.name}: what gives a ghost away</h3>
+    <dl>${r.ghosts.map(g => `<dt>${GHOSTS[g].short}</dt><dd>${GHOSTS[g].tell}</dd>`).join('')}</dl>
+    <p class="note">Some humans look suspicious too. Only the exact clue counts.</p>
+    <h3>Also watch for</h3>
+    <ul>${also.map(t => `<li>${t.replace(/Close door|Brake|Drive on/g, b => key(b, b === 'Drive on'))}</li>`).join('')}</ul>
+    <p class="note">Contains a sudden scare.${bests[r.id] ? ` Your best: ${bests[r.id]}` : ''}</p>`, 'Start the shift', () => start(r), 'Back to routes', map);
+}
+// What you hear as you pull in: an owl for a langsuir, a thin whistle for a pret, a baby crying for a tiyanak.
+const herald = { 8: () => [600, 1050].forEach(ms => setTimeout(() => tone([330], .4, 'sine', .1, .82), ms)), 20: () => setTimeout(() => tone([2400], 1.1, 'sine', .04, 1.25), 700),
+  24: () => [500, 1300].forEach(ms => setTimeout(() => tone([560, 500], .55, 'triangle', .05, .75), ms)) };
+function start(route) {
+  startAudio();
+  S = { route, run: makeRun(route), n: -1, score: 0, streak: 0, lives: 3, open: false, board: 0, time: 1, max: 1 };
+  V.mirror = 0;
+  next();
+}
+function next() {
+  S.n++;
+  if (S.n >= S.run.length) return end(true);
+  const p = S.p = S.run[S.n], first = !(S.n % PER_STOP);
+  if (p.clue === 10 && S.last) Object.assign(p, S.last); // a genderuwo borrows the look of someone you let on
+  Object.assign(S, { open: false, forced: false, board: 0, beat: 0, act: 0, hops: 0, off: 0, wentDark: false, mask: 0, chase: 0, banish: 0, tick: 0,
+    b: null, brake: first ? BRAKE : HOP, cruise: S.stowaway ? MIRROR : 0 });
+  Object.assign(V, { pz: 99, walk: 0, scare: 0, fade: 0 });
+  hint('');
+  if (!first) return arrive();
+  setPhase('radio');
+  showCard(`<div class="led">Stop ${p.stop + 1} of ${S.route.stops.length}<br>${p.name}</div><h2>${!p.hard ? `“Reports of ${GHOSTS[p.warn].ghost} near this stop. ${GHOSTS[p.warn].radio}”`
+    : p.stop === S.route.ghosts.length ? 'The radio is dead. Now any ghost can be at any stop, in anyone’s clothes.' : 'Check the ground, the feet, the hands, the hips and the face.'}</h2>`,
+    'Pull in', () => { $('panel').hidden = true; p.road ? road() : arrive(); });
+}
+// Someone is standing in your lane. Same question as at the door, at speed.
+function road() {
+  S.b = Object.assign(S.p.road, { turn: 1, x: .55, z: 50, gone: 0, pose: S.p.road.type === 'ghost' ? 3 : 1 });
+  S.roadState = 'coming'; S.max = ROAD;
+  hint('Someone in the road. Waving? Brake. Standing still? Drive on.');
+  setPhase('road', ROAD);
+}
+function roadChoice(brake) {
+  if (S.phase !== 'road' || S.roadState !== 'coming') return;
+  const b = S.b, ghost = b.type === 'ghost';
+  if (ghost && brake) return die('road', b);
+  S.roadState = 'done'; S.braked = brake;
+  if (ghost || brake) {
+    S.score += points(S.t / ROAD, S.streak++); tone(ghost ? [392, 587, 880] : [523, 784], .25, 'sine', .08);
+    hint(ghost ? `Straight through. That was ${GHOSTS[b.clue].ghost}` : 'They wave their thanks', 'good');
+  } else { S.lives--; S.streak = 0; tone([900, 940], .6, 'sawtooth', .05, .6); hint('You nearly ran someone down', 'bad'); }
+  S.t = S.total = brake ? 1.4 : (b.z + 3) / SLOW;
+}
+function arrive() {
+  const p = S.p;
+  S.max = S.time = timeFor(p.stop, S.route);
+  const loud = [p, p.twist === 'pair' && p.other].find(f => f && herald[f.clue]); if (loud) herald[loud.clue]();
+  S.b = p.twist === 'pair' ? Object.assign(p.other, { pair: true }) : null;
+  if (S.cruise) hint('A face in your mirror. Hold your torch on it.', 'bad');
+  setPhase('arrive', S.cruise + S.brake + TURN);
+}
+function startJudge() {
+  const p = S.p;
+  if (p.twist === 'chase') S.b = Object.assign(p.other, { chase: true, dz: 0 });
+  hint(p.twist === 'pair' ? 'Two at once. Open the door only if both are human.' : p.twist === 'chase' ? 'Something is chasing them. Open the door before it gets here.' : '', 'top');
+  setPhase('judge');
+}
+function toggleDoor() {
+  if (S.phase !== 'judge') return;
+  S.open = !S.open; hiss();
+  if (S.open) S.openedAt = S.time / S.max;
+  else if (S.forced) { S.forced = false; S.act = .45; hint(''); } // she will try again
+}
+function resolve(boarded) {
+  const p = S.p, g = ghostFig(), result = outcome(g ? 'ghost' : 'human', boarded);
+  if (result === 'dead') return die('board', g);
+  S.open = S.forced = false; S.boarded = boarded; hiss();
+  if (result === 'missed') { S.lives--; S.streak = 0; tone([190, 140], .3, 'square', .06, .7); }
+  else { S.score += points(boarded ? S.openedAt : S.time / S.max, S.streak++); tone(boarded ? [523, 784] : [392, 587, 880], .25, 'sine', .08); }
+  if (result === 'aboard') S.last = { outfit: p.outfit, seed: p.seed };
+  if (result === 'refused' && g.clue === 4 && S.n < S.run.length - 1) S.stowaway = true; // she rides with you anyway
+  const two = p.twist === 'pair';
+  hint(result === 'missed' ? (two ? 'You left two humans behind' : 'You left a human behind') : result === 'aboard' ? (two ? 'Both on board' : 'Human on board')
+    : `Good eyes. That was ${GHOSTS[g.clue].ghost}`, result === 'missed' ? 'bad' : 'good');
+  setPhase('result', LEAVE);
+}
+function die(how, ghost) {
+  S.death = { how, clue: ghost.clue };
+  S.scareAs = { ...S.p, ...ghost, turn: 0, chase: false, pair: false, twist: null }; // whatever got in is now at your shoulder
+  Object.assign(S, { b: null, open: false, forced: false, board: 0 });
+  Object.assign(V, { pz: 0, walk: 0, fade: 1 });
+  tone([92, 97, 311, 330, 466, 1170], 1.3, 'sawtooth', .13, .6); hiss(); hint('');
+  setPhase('scare', 1.4);
+}
+function end(won) {
+  const r = S.route, n = r.stops.length, cleared = Math.floor(S.n / PER_STOP), d = S.death, ghost = d && GHOSTS[d.clue];
+  if (won) S.score += S.lives * 250;
+  const record = S.score > bests[r.id], first = won && !done.includes(r.id);
+  if (record) bests[r.id] = S.score;
+  if (first) done.push(r.id);
+  try { if (record) localStorage.setItem(r.save, S.score); if (first) localStorage.setItem('lastbus-cleared', JSON.stringify(done)); } catch {}
+  setPhase('over');
+  Object.assign(V, { pz: 99, scare: 0, look: 0, mirror: 0 });
+  Object.assign(S, { b: null, scareAs: null, board: 0, stowaway: false }); hint('');
+  const how = d && { board: [`You let ${ghost.ghost} on`, ghost.clue],
+    road: [`You stopped for ${ghost.ghost}`, 'The living wave you down. The dead just stand there.'],
+    mirror: ['The White Lady never left your bus', 'She was in your mirror. Your torch would have sent her away.'],
+    chase: [`You let ${ghost.ghost} follow them on`, 'You opened the door too late. It was right behind them.'] }[d.how];
+  showCard(`<div class="led">${rank(cleared, n)}</div>
+    <h2>${won ? `${r.name} cleared. You made it to sunrise` : d ? how[0] : "Three strikes. You're fired"}</h2>
+    ${d ? `<p>${how[1]}</p><p class="note">${ghost.legend}</p>` : ''}${first && r.next ? `<p>${r.next}</p>` : ''}
+    <p>Score ${S.score}. Stops cleared: ${cleared} of ${n}.<br>${record ? 'New personal best!' : `Your best: ${bests[r.id]}`}</p>`, 'Drive again', () => start(r), 'Change route', map);
+}
+
+function update(dt) {
+  S.t -= dt;
+  let look = 0, v = CRUISE;
+  const p = S.p, e = S.total - S.t, b = S.b;
+  if (S.phase === 'road') {
+    v = SLOW; // you ease off, so there is time to look
+    if (S.roadState === 'coming') { b.z = 3.5 + SLOW * S.t; S.time = Math.max(0, S.t); if (S.t <= 0) roadChoice(false); }
+    else {
+      if (S.braked) v = 2;
+      b.z -= V.speed * dt;
+      if (b.type === 'ghost') { if (b.z < 7) b.gone = Math.min(1, b.gone + dt * 4); }  // it was never there
+      else if (S.braked ? e > .3 : b.z < 8) b.x = Math.max(-2.6, b.x - dt * (S.braked ? 3.5 : 10));
+      if (S.t <= 0) { S.b = null; S.lives ? arrive() : end(false); }
+    }
+  } else if (S.phase === 'arrive') { // brake to the kerb, then turn left to the door
+    const u = clamp((e - S.cruise) / S.brake);
+    v = CRUISE * (1 - u); V.pz = CRUISE * (S.brake / 2 * (1 - u) ** 2 + Math.max(0, S.cruise - e)); V.fade = Math.min(1, e / (S.cruise + S.brake) * 3);
+    look = u >= 1 ? 1 : 0;
+    if (S.stowaway && S.cruise) { // the one you refused is sitting behind you
+      if (aimAt(.45, 2.2, 1.15, .3)) S.banish += dt;
+      if (S.banish > .45) { S.stowaway = false; S.score += 150; tone([1500, 1900], .5, 'sawtooth', .04, .4); hint('She is gone', 'good'); }
+      else if (u >= 1) return die('mirror', { clue: 4, outfit: 4, decoy: -1, seed: .4 });
+    }
+    if (S.t <= 0) startJudge();
+  } else if (S.phase === 'judge') {
+    look = 1; v = 0; V.pz = 0;
+    S.time = Math.max(0, S.time - dt); S.off = Math.max(0, S.off - dt);
+    const el = 1 - S.time / S.max, g = ghostFig();
+    if (p.twist === 'dark' && !S.wentDark && el > .3) { S.wentDark = true; S.off = p.hard ? 1.1 : .8; tone([2200], .03, 'square', .05); }
+    if (p.twist === 'chase') S.chase = clamp(el / .85);
+    if (g && el > .3) S.act = Math.min(1, S.act + dt / (S.max * .55)); // the dead get impatient
+    if (g && g.clue === 5 && S.act > 0 && (S.tick -= dt) <= 0) { // a toyol helps itself to the fare box
+      S.tick = .5; S.score = Math.max(0, S.score - 15); tone([1900, 2500], .05, 'square', .03); hint('Coins are vanishing from your fare box', 'bad top');
+    }
+    const noise = g && S.act > 0 && { 11: [.55, 85, .3, 'sawtooth'], 13: [.24, 420, .04, 'square'], 16: [.98, 900, .03, 'square'], 21: [.785, 70, .12, 'triangle'] }[g.clue]; // dragging, teke-teke, a wooden sandal, a hoof
+    if (noise && (S.tick -= dt) <= 0) { S.tick = noise[0]; tone([noise[1]], noise[2], noise[3], .05, .6); }
+    if (g && g.clue === 1 && S.hops < Math.min(3, Math.floor(S.act * 3.3))) { S.hops++; S.off = .28; tone([64], .22, 'triangle', .5, .5); } // a hop in the dark
+    if (g && g.clue === 2) { const [x, y, z] = spot(g); S.mask = clamp(S.mask + (aimAt(x, y + 1.5, z, .33) ? -2.4 : 1.6) * dt); }
+    if (g && g.clue === 3 && S.act >= 1 && !S.open) { S.open = S.forced = true; S.openedAt = 0; hiss(); hint('The door is opening by itself. Close it!', 'bad top'); }
+    S.board = S.open ? S.board + dt : Math.max(0, S.board - dt * 3);
+    S.beat -= dt;
+    if (S.beat <= 0) { S.beat = .35 + .75 * S.time / S.max; tone([58], .16, 'triangle', .4, .6); } // heartbeat
+    if (S.board >= BOARD_TIME) resolve(true);
+    else if (S.chase >= 1 && S.open) die('chase', b);
+    else if (!S.open && S.time <= 0) resolve(false);
+  } else if (S.phase === 'result') { // eyes back on the road
+    v = CRUISE * clamp((e - .35) / 1.2);
+    if (S.boarded) { V.walk = Math.min(1, e * 1.4); if (b && b.chase) b.dz -= V.speed * dt; }
+    else { V.pz -= V.speed * dt; S.board = Math.max(0, S.board - dt * 3); }
+    if (S.t <= 0) S.lives ? next() : end(false);
+  } else if (S.phase === 'scare') { look = 1; v = 0; V.scare = calm ? 1 : Math.min(1, V.scare + dt * 5); if (S.t <= 0) end(false); }
+  V.speed = v > V.speed ? Math.min(v, V.speed + 16 * dt) : Math.max(v, V.speed - 40 * dt);
+  V.look = calm ? look : clamp(V.look + (look ? dt : -dt) * 1.9);
+  V.door = clamp(V.door + (S.open || S.phase === 'scare' ? dt : -dt) * 3.2);
+  V.mirror = clamp(V.mirror + (S.stowaway ? dt : -dt) * 3);
+  if (!calm) V.travel += V.speed * dt;
+}
+function draw() {
+  if (engine) engine.frequency.value = 36 + V.speed * 2.4;
+  if (!S.run) return;
+  const p = S.p, road = S.phase === 'road', t = performance.now() / 1000;
+  if (cry) { // a pontianak's crying is loud when she is far away and fades as she gets close
+    const here = p.clue === 0 || (p.twist === 'pair' && p.other.clue === 0);
+    cry.gain.value = !here ? 0 : S.phase === 'arrive' ? .01 + .05 * Math.min(1, V.pz / 14) : S.phase === 'judge' ? .01 : 0;
+    cry.osc.frequency.value = 640 + 150 * Math.sin(t * 2.3) + 30 * Math.sin(t * 17);
+  }
+  const label = road ? 'Brake' : S.open ? 'Close door' : 'Open door', go = road ? 'Drive on' : 'Drive off';
+  if ($('door').textContent !== label) { $('door').textContent = label; $('door').classList.toggle('open', S.open); }
+  if ($('drive').textContent !== go) $('drive').textContent = go;
+  $('sign').textContent = `${p.stop + 1}/${S.route.stops.length} ${p.name}`;
+  $('lives').textContent = '♥'.repeat(S.lives) + '♡'.repeat(3 - S.lives);
+  $('lives').setAttribute('aria-label', `${S.lives} of 3 lives`);
+  $('score').textContent = S.score + (S.streak > 1 ? ` (streak ${S.streak})` : '');
+  const bar = $('bar').firstElementChild;
+  bar.style.transform = `scaleX(${S.time / S.max})`; bar.className = S.time / S.max < .3 ? 'low' : '';
+}
+
+function aim(e) {
+  const r = $('stage').getBoundingClientRect();
+  torch.x = clamp((e.clientX - r.left) / r.width);
+  torch.y = clamp((e.clientY - r.top - (e.pointerType === 'touch' ? 60 : 0)) / r.height); // keep the beam above the fingertip
+}
+$('stage').addEventListener('pointermove', aim);
+$('stage').addEventListener('pointerdown', aim);
+addEventListener('keydown', e => {
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!d || (S.phase !== 'judge' && !S.stowaway)) return;
+  e.preventDefault(); torch.x = clamp(torch.x + d[0] * .04); torch.y = clamp(torch.y + d[1] * .05);
+});
+$('door').onclick = () => S.phase === 'road' ? roadChoice(true) : toggleDoor();
+$('drive').onclick = () => S.phase === 'road' ? roadChoice(false) : S.phase === 'judge' && resolve(false);
+$('mute').onclick = () => {
+  muted = !muted; if (out) out.gain.value = muted ? 0 : 1;
+  $('mute').textContent = muted ? 'Unmute' : 'Mute'; $('mute').setAttribute('aria-pressed', muted);
+};
+document.addEventListener('visibilitychange', () => ac && (document.hidden ? ac.suspend() : ac.resume()));
+
+if (initView()) title();
+else { setPhase('title'); $('card').innerHTML = '<h2>This browser can’t show the 3D view</h2><p>Last Bus needs WebGL 2. Try an up-to-date Chrome, Edge, Firefox or Safari.</p>'; }
+let last = performance.now();
+requestAnimationFrame(function loop(now) {
+  const ms = now - last, dt = Math.min(.05, ms / 1000); last = now; // capped, so a hidden tab pauses the game
+  tune(ms); update(dt); draw(); render(now / 1000); requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
